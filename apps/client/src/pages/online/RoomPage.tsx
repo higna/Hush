@@ -10,6 +10,7 @@ import {
   ArrowRight,
   Copy,
   Crown,
+  Link2,
   MessageCircle,
   Minus,
   Pencil,
@@ -594,7 +595,7 @@ export function RoomPage() {
                   : "Mission results"}
           </h1>
         </div>
-        <div className="flex items-center gap-2 rounded-box border border-primary/30 bg-primary/10 px-3 py-2">
+        <div className="flex flex-wrap items-center gap-1 rounded-box border border-primary/30 bg-primary/10 px-2 py-2">
           <span className="text-[8px] font-extrabold tracking-widest text-base-content/60">
             CODE
           </span>
@@ -602,15 +603,24 @@ export function RoomPage() {
             {code}
           </strong>
           <button
-            className="btn btn-ghost btn-circle btn-xs text-primary"
+            className="btn btn-ghost btn-xs gap-1 px-2 text-primary normal-case"
+            onClick={() => void navigator.clipboard?.writeText(code)}
+            aria-label="Copy room code"
+            title="Copy room code"
+          >
+            <Copy size={14} /> <span>Copy code</span>
+          </button>
+          <button
+            className="btn btn-ghost btn-xs gap-1 px-2 text-primary normal-case"
             onClick={() =>
-              navigator.clipboard?.writeText(
+              void navigator.clipboard?.writeText(
                 `${location.origin}${room?.mode === "local" ? "/local/wifi?room=" + code : "/online?room=" + code}`,
               )
             }
             aria-label="Copy invite link"
+            title="Copy invite link"
           >
-            <Copy size={15} />
+            <Link2 size={14} /> <span>Copy link</span>
           </button>
         </div>
       </div>
