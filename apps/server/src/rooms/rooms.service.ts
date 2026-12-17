@@ -1,7 +1,7 @@
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common'
 import { InjectRepository } from '@nestjs/typeorm'
 import { randomInt, randomUUID } from 'node:crypto'
-import { DataSource, Repository } from 'typeorm'
+import { DataSource, EntityManager, Repository } from 'typeorm'
 import { UserEntity } from '../auth/user.entity.js'
 import { HostElectionVoteEntity } from './host-election-vote.entity.js'
 import { RoomPlayerEntity } from './room-player.entity.js'
@@ -41,12 +41,14 @@ export class RoomsService {
     if (existing) {
       existing.online = true
       await this.players.save(existing)
+      await this.ensureDefaultBotForTwoHumans(room.id)
       this.events.publish(room.code)
       return this.getByCode(room.code)
     }
     if (room.phase !== 'lobby') throw new ConflictException('This game has already started.')
     if (await this.players.count({ where: { roomId: room.id } }) >= 15) throw new ConflictException('This room is full.')
     await this.players.save(this.players.create({ roomId: room.id, userId: user.id }))
+    await this.ensureDefaultBotForTwoHumans(room.id)
     this.events.publish(room.code)
     return this.getByCode(room.code)
   }
@@ -149,27 +151,13 @@ export class RoomsService {
         throw new ConflictException(`This room supports 15 participants. Only ${Math.max(0, 15 - humanCount)} bot seats are available.`)
       }
       const bots = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, isBot: true }, order: { joinedAt: 'ASC' } })
-      const users = manager.getRepository(UserEntity)
       while (bots.length < desiredBotCount) {
-        const suffix = randomUUID()
-        const botUser = await users.save(users.create({
-          googleSubject: `bot:${suffix}`,
-          email: `bot-${suffix}@bots.hush.invalid`,
-          fullName: `Hush Bot ${String(bots.length + 1).padStart(2, '0')}`,
-          avatarUrl: null,
-          role: 'player',
-        }))
-        bots.push(await manager.save(RoomPlayerEntity, manager.create(RoomPlayerEntity, {
-          roomId: room.id,
-          userId: botUser.id,
-          online: true,
-          isBot: true,
-        })))
+        bots.push(await this.createBot(manager, room.id, bots.length + 1))
       }
       while (bots.length > desiredBotCount) {
         const bot = bots.pop()!
         await manager.remove(RoomPlayerEntity, bot)
-        await users.delete({ id: bot.userId })
+        await manager.getRepository(UserEntity).delete({ id: bot.userId })
       }
       lockedRoom.categoryIds = selectedCategories
       lockedRoom.spyCount = spyCount
@@ -235,5 +223,35 @@ export class RoomsService {
     const room = await this.rooms.findOne({ where: { code: code.toUpperCase() } })
     if (!room) throw new NotFoundException('Room code was not found.')
     return room
+  }
+
+  private async ensureDefaultBotForTwoHumans(roomId: string) {
+    await this.dataSource.transaction(async manager => {
+      const room = await manager.findOne(RoomEntity, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } })
+      if (!room || room.phase !== 'lobby' || room.botCount > 0) return
+      const humanCount = await manager.count(RoomPlayerEntity, { where: { roomId, online: true, isBot: false } })
+      const participantCount = await manager.count(RoomPlayerEntity, { where: { roomId } })
+      if (humanCount !== 2 || participantCount >= 15) return
+      await this.createBot(manager, roomId, 1)
+      room.botCount = 1
+      await manager.save(RoomEntity, room)
+    })
+  }
+
+  private async createBot(manager: EntityManager, roomId: string, botNumber: number) {
+    const suffix = randomUUID()
+    const botUser = await manager.getRepository(UserEntity).save(manager.create(UserEntity, {
+      googleSubject: `bot:${suffix}`,
+      email: `bot-${suffix}@bots.hush.invalid`,
+      fullName: `Hush Bot ${String(botNumber).padStart(2, '0')}`,
+      avatarUrl: null,
+      role: 'player',
+    }))
+    return manager.save(RoomPlayerEntity, manager.create(RoomPlayerEntity, {
+      roomId,
+      userId: botUser.id,
+      online: true,
+      isBot: true,
+    }))
   }
 }
