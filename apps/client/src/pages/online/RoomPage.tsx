@@ -57,6 +57,9 @@ type Role = {
   hasVoted?: boolean;
   votesSubmitted?: number;
   requiredVotes?: number;
+  ballotNumber?: number;
+  ballotCandidateIds?: string[];
+  spyGuessAttemptsRemaining?: number;
   hasRevealed?: boolean;
   revealedCount?: number;
   requiredRevealCount?: number;
@@ -84,6 +87,9 @@ type Result = {
   caught: string[];
   players: Player[];
   counts: Record<string, number>;
+  spyGuessedWord?: boolean;
+  tieAfterRunoff?: boolean;
+  guessedBy?: string | null;
 };
 
 function formatDuration(seconds: number) {
@@ -112,6 +118,8 @@ export function RoomPage() {
   const [result, setResult] = useState<Result | null>(null);
   const [candidates, setCandidates] = useState<Player[]>([]);
   const [message, setMessage] = useState("");
+  const [spyGuess, setSpyGuess] = useState("");
+  const [spyGuessFeedback, setSpyGuessFeedback] = useState("");
   const [tag, setTag] = useState("");
   const [newPlayerName, setNewPlayerName] = useState("");
   const [newPlayerEmail, setNewPlayerEmail] = useState("");
@@ -357,7 +365,7 @@ export function RoomPage() {
     1,
     Math.floor((room?.players.filter((player) => player.online).length || 0) / 2),
   );
-  const displayedSpyCount = Math.min(room?.spyCount || 1, maxSpyCount);
+  const displayedSpyCount = room?.spyCount || 1;
   function switchLocalPlayer(userId: string) {
     const profile = roomDeviceProfiles.find(
       (item) => item.session.user.id === userId,
@@ -365,6 +373,8 @@ export function RoomPage() {
     if (!profile || profile.session.user.id === session?.user.id) return;
     setRole(null);
     setRoleRevealed(false);
+    setSpyGuess("");
+    setSpyGuessFeedback("");
     setSession(profile.session);
   }
   function toggleCategory(categoryId: string) {
@@ -566,6 +576,24 @@ export function RoomPage() {
       taggedUserId: tag || undefined,
     });
     setMessage("");
+  }
+  async function submitSpyGuess(event: FormEvent) {
+    event.preventDefault();
+    if (!spyGuess.trim() || !role?.isSpy || (role.spyGuessAttemptsRemaining || 0) <= 0) return;
+    try {
+      setError("");
+      const response = await request(`rooms/${code}/spy-guess`, "POST", { guess: spyGuess.trim() }) as {
+        correct: boolean;
+        attemptsRemaining: number;
+      };
+      setSpyGuess("");
+      setSpyGuessFeedback(response.correct
+        ? "Correct. The spy team wins this round."
+        : `Not the word. ${response.attemptsRemaining} ${response.attemptsRemaining === 1 ? "guess" : "guesses"} left for the spy team.`);
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not submit the spy's guess.");
+    }
   }
   const marksFor = (targetId: string) =>
     suspects.filter((s) => s.targetId === targetId);
@@ -857,6 +885,11 @@ export function RoomPage() {
                     <p className="mt-1 text-xs text-base-content/60">
                       Maximum: one spy for every two players.
                     </p>
+                    {room.players.filter((player) => player.online).length < room.spyCount * 2 && (
+                      <p className="mt-1 text-xs text-warning">
+                        Need {room.spyCount * 2} active players for {room.spyCount} spies; {room.players.filter((player) => player.online).length} are active.
+                      </p>
+                    )}
                   </div>
                   <div className="join">
                     <button
@@ -1081,6 +1114,31 @@ export function RoomPage() {
       )}
       {room?.phase === "discussion" && (
         <>
+          {role?.isSpy && (role.spyGuessAttemptsRemaining || 0) > 0 && (
+            <div className="card mt-3 border border-secondary/30 bg-secondary/5">
+              <div className="card-body gap-2 p-4">
+                <div className="flex items-center gap-2 text-[10px] font-extrabold tracking-widest text-secondary">
+                  <ShieldAlert size={15} /> SPY WORD GUESS · {role.spyGuessAttemptsRemaining} LEFT
+                </div>
+                <p className="text-xs text-base-content/70">The spy team shares three guesses. A correct guess wins the round immediately.</p>
+                <form className="join w-full" onSubmit={submitSpyGuess}>
+                  <input
+                    className="input input-bordered join-item min-w-0 flex-1"
+                    value={spyGuess}
+                    onChange={(event) => setSpyGuess(event.target.value)}
+                    maxLength={160}
+                    placeholder="Enter your guess"
+                    aria-label="Guess the secret word"
+                  />
+                  <button className="btn btn-secondary join-item" disabled={!spyGuess.trim()} type="submit">Guess</button>
+                </form>
+                {spyGuessFeedback && <p className="text-xs text-secondary">{spyGuessFeedback}</p>}
+              </div>
+            </div>
+          )}
+          {role?.isSpy && (role.spyGuessAttemptsRemaining || 0) === 0 && (
+            <p className="mt-3 text-center text-xs text-base-content/60">The spy team has used all three guesses.</p>
+          )}
           <div className="alert my-4 border border-base-content/10 bg-base-200">
             <span className="text-[9px] font-extrabold tracking-widest text-primary">
               {category.name.toUpperCase()}
@@ -1232,11 +1290,13 @@ export function RoomPage() {
         <div className="card mt-4 border border-base-content/10 bg-base-200">
           <div className="card-body p-4 text-center">
             <div className="text-[10px] font-extrabold tracking-widest text-primary">
-              SECRET VOTE
+              {role?.ballotNumber && role.ballotNumber > 1 ? `RUNOFF BALLOT ${role.ballotNumber}` : "SECRET VOTE"}
             </div>
             <h2 className="text-2xl font-extrabold">Who is the spy?</h2>
             <p className="text-xs text-base-content/70">
-              Choose one person. Your vote stays private.
+              {role?.ballotNumber && role.ballotNumber > 1
+                ? "The first vote tied. Choose only among the tied candidates."
+                : "Choose one person. Your vote stays private."}
             </p>
             <p className="text-[10px] text-base-content/55">
               {role?.votesSubmitted || 0} /{" "}
@@ -1249,7 +1309,7 @@ export function RoomPage() {
             ) : (
               <div className="grid gap-2">
                 {room.players
-                  .filter((p) => p.id !== session.user.id)
+                  .filter((p) => p.online && p.id !== session.user.id && (!role?.ballotCandidateIds?.length || role.ballotCandidateIds.includes(p.id)))
                   .map((p) => (
                     <button
                       className="btn justify-start border border-base-content/10 bg-base-100"
@@ -1276,11 +1336,17 @@ export function RoomPage() {
         <div className="card mt-4 border border-base-content/10 bg-base-200">
           <div className="card-body p-4">
             <div
-              className={`alert text-xs ${result.caught.length ? "alert-success" : "alert-warning"}`}
+              className={`alert text-xs ${result.spyGuessedWord || result.caught.length ? "alert-success" : "alert-warning"}`}
             >
-              {result.caught.length
-                ? "The spy was caught."
-                : "The spy escaped."}
+              {result.spyGuessedWord
+                ? "The spy guessed the word. The spy team wins."
+                : result.caught.length === result.spies.length
+                  ? "The spy team was caught."
+                  : result.caught.length
+                    ? `${result.caught.length} of ${result.spies.length} spies were caught.`
+                  : result.tieAfterRunoff
+                    ? "The runoff stayed tied. Remaining candidates were not accused. Correct votes still earned points."
+                    : "The spy escaped."}
             </div>
             <div className="text-[10px] font-extrabold tracking-widest text-primary">
               THE SECRET WAS

@@ -6,6 +6,7 @@ export function ResultPage() {
   const game = readGame();
   if (!game?.result) return <Navigate to="/local/setup" replace />;
   const caughtAll = game.spyIds.every((id) => game.result!.caught.includes(id));
+  const spiesWonByGuess = Boolean(game.result.spyGuessedWord);
   const category = categories.find((c) => c.id === game.categoryId)!;
   return (
     <section className="animate-page-enter flex-1 py-8 text-center">
@@ -16,8 +17,18 @@ export function ResultPage() {
         MISSION DEBRIEF
       </div>
       <h1 className="mt-3 text-4xl font-extrabold">
-        {caughtAll ? "Spy caught!" : "The spy escaped."}
+        {spiesWonByGuess
+          ? "Spy team wins!"
+          : caughtAll
+            ? "Spy team caught!"
+            : game.result.tieAfterRunoff
+              ? "Vote tied."
+              : game.result.caught.length
+                ? "Some spies were caught."
+                : "The spy escaped."}
       </h1>
+      {spiesWonByGuess && <p className="mt-2 text-sm text-secondary">The spy guessed the word and ended the round.</p>}
+      {game.result.tieAfterRunoff && <p className="mt-2 text-sm text-base-content/70">The runoff stayed tied, so the remaining candidates were not accused. Correct votes still earned points.</p>}
       <p className="mt-2 text-sm text-base-content/70">
         The secret was <strong className="text-primary">{game.word}</strong> ·{" "}
         {category.name}

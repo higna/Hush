@@ -72,7 +72,7 @@ export function LocalSetupPage() {
     startLocalGame(
       players,
       categoryIds,
-      Math.min(spyCount, maxSpyCount),
+      spyCount,
       discussionDurationSeconds,
     );
     navigate("/local/reveal");

@@ -136,9 +136,8 @@ export class RoomsService {
     if (discussionDurationSeconds < 5 || discussionDurationSeconds > 600 || discussionDurationSeconds % 5 !== 0) {
       throw new ConflictException('Discussion time must be between 5 seconds and 10 minutes in 5-second steps.')
     }
-    const count = await this.players.count({ where: { roomId: room.id, online: true } })
     room.categoryIds = selectedCategories
-    room.spyCount = Math.max(1, Math.min(spyCount, Math.floor(count / 2)))
+    room.spyCount = spyCount
     room.discussionDurationSeconds = discussionDurationSeconds
     await this.rooms.save(room)
     this.events.publish(room.code)
