@@ -4,7 +4,7 @@ import {
   Outlet,
   RouterProvider,
 } from "react-router";
-import { ArrowLeft, ArrowRight } from "lucide-react";
+import { ArrowLeft, ArrowRight, UserRound } from "lucide-react";
 import { LocalSetupPage } from "./pages/local/LocalSetupPage";
 import { RevealPage } from "./pages/local/RevealPage";
 import { DiscussionPage } from "./pages/local/DiscussionPage";
@@ -33,13 +33,24 @@ function Layout() {
         <span className="hidden text-[9px] font-extrabold tracking-[.16em] text-base-content/50 sm:block">
           THE SOCIAL DEDUCTION GAME
         </span>
-        <Link
-          className="btn btn-circle btn-ghost btn-sm border border-base-content/10"
-          to="/rules"
-          title="How to play"
-        >
-          ?
-        </Link>
+        <nav className="flex items-center gap-2" aria-label="Main navigation">
+          <Link
+            className="btn btn-circle btn-ghost btn-sm border border-base-content/10"
+            to="/profile"
+            title="Your profile"
+            aria-label="Your profile"
+          >
+            <UserRound size={16} />
+          </Link>
+          <Link
+            className="btn btn-circle btn-ghost btn-sm border border-base-content/10"
+            to="/rules"
+            title="How to play"
+            aria-label="How to play"
+          >
+            ?
+          </Link>
+        </nav>
       </header>
       <Outlet />
       <footer className="mt-auto flex justify-between border-t border-base-content/10 py-4 text-[9px] font-bold tracking-widest text-base-content/40">

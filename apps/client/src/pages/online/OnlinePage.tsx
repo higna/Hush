@@ -188,11 +188,8 @@ export function OnlinePage() {
               <p className="text-xs text-base-content/70">
                 Signed in as <strong>{session.user.name}</strong>.
               </p>
-              <Link className="btn btn-outline btn-sm mt-2 w-full" to="/profile">
-                Edit profile
-              </Link>
               {session.user.role === "superadmin" && (
-                <Link className="btn btn-outline btn-sm w-full" to="/admin">
+                <Link className="btn btn-outline btn-sm mt-2 w-full" to="/admin">
                   Health dashboard
                 </Link>
               )}
