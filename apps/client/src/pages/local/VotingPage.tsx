@@ -1,13 +1,16 @@
 import { useState } from "react";
 import { ArrowRight, EyeOff } from "lucide-react";
 import { Navigate, useNavigate } from "react-router";
-import { readGame, writeGame } from "../../game/local-game";
+import { readGame, writeGame, type LocalGame } from "../../game/local-game";
+
+type PendingBallot = NonNullable<LocalGame["pendingBallot"]>;
 
 export function VotingPage() {
   const loaded = readGame();
   const navigate = useNavigate();
   const [voterIndex, setVoterIndex] = useState(() => loaded?.currentVoterIndex ?? 0);
   const [runoffNotice, setRunoffNotice] = useState("");
+  const [pendingBallot, setPendingBallot] = useState<PendingBallot | null>(() => loaded?.pendingBallot ?? null);
   if (!loaded) return <Navigate to="/local/setup" replace />;
 
   const game = loaded;
@@ -79,23 +82,15 @@ export function VotingPage() {
       votes,
       pointsAwarded,
     };
+    game.pendingBallot = undefined;
     writeGame(game);
     navigate("/local/result");
   }
 
-  function cast(targetId: string) {
-    game.votes[voter.id] = targetId;
-    if (voterIndex + 1 < humanPlayers.length) {
-      game.currentVoterIndex = voterIndex + 1;
-      writeGame(game);
-      setVoterIndex(game.currentVoterIndex);
-      return;
-    }
-
-    castBotVotes();
-    const counts: Record<string, number> = Object.fromEntries(game.players.map((player) => [player.id, 0]));
-    Object.values(game.votes).forEach((id) => { counts[id] = (counts[id] || 0) + 1; });
-    const ballots = [...game.voteHistory, { ...game.votes }];
+  function resolveBallot(pending: PendingBallot) {
+    game.pendingBallot = undefined;
+    setPendingBallot(null);
+    const { counts, ballots } = pending;
     const slots = Math.max(0, game.spyCount - game.lockedAccusedUserIds.length);
     const ranked = game.runoffCandidateIds
       .filter((id) => (counts[id] || 0) > 0)
@@ -124,6 +119,69 @@ export function VotingPage() {
       }
     }
     finishRound(counts, ballots, false);
+  }
+
+  function continueAfterBotVote() {
+    const pending = game.pendingBallot;
+    if (!pending) return;
+    resolveBallot(pending);
+  }
+
+  function cast(targetId: string) {
+    game.votes[voter.id] = targetId;
+    if (voterIndex + 1 < humanPlayers.length) {
+      game.currentVoterIndex = voterIndex + 1;
+      writeGame(game);
+      setVoterIndex(game.currentVoterIndex);
+      return;
+    }
+
+    castBotVotes();
+    const counts: Record<string, number> = Object.fromEntries(game.players.map((player) => [player.id, 0]));
+    Object.values(game.votes).forEach((id) => { counts[id] = (counts[id] || 0) + 1; });
+    const ballots = [...game.voteHistory, { ...game.votes }];
+    const botVotes = game.players
+      .filter((player) => player.isBot)
+      .flatMap((bot) => game.votes[bot.id] ? [{ voterId: bot.id, targetId: game.votes[bot.id] }] : []);
+    const pending: PendingBallot = { counts, ballots, botVotes };
+    if (botVotes.length) {
+      game.pendingBallot = pending;
+      writeGame(game);
+      setPendingBallot(pending);
+      return;
+    }
+    resolveBallot(pending);
+  }
+
+  if (pendingBallot) {
+    return (
+      <section className="animate-page-enter flex flex-1 flex-col justify-center py-8 text-center">
+        <div className="text-[10px] font-extrabold tracking-[.16em] text-secondary">
+          BALLOT {game.ballotNumber} · BOT VOTE
+        </div>
+        <h1 className="mt-3 text-4xl font-extrabold">The bot voted.</h1>
+        <p className="mt-2 text-sm text-base-content/70">Human votes are in. Here is how the bot voted:</p>
+        <div className="my-5 grid gap-3">
+          {pendingBallot.botVotes.map((vote) => {
+            const bot = game.players.find((player) => player.id === vote.voterId);
+            const target = game.players.find((player) => player.id === vote.targetId);
+            return (
+              <div className="rounded-3xl border border-secondary/30 bg-secondary/5 px-4 py-5" key={`${pendingBallot.ballots.length}-${vote.voterId}`}>
+                <div className="text-[10px] font-extrabold tracking-[.18em] text-base-content/60">
+                  {bot?.name || "Hush Bot"} VOTED FOR:
+                </div>
+                <div className="mt-2 break-words text-3xl font-black text-secondary">
+                  {target?.name || "Unknown player"}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+        <button className="btn btn-primary w-full rounded-full" onClick={continueAfterBotVote}>
+          Continue <ArrowRight size={18} />
+        </button>
+      </section>
+    );
   }
 
   return (

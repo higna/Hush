@@ -1,9 +1,10 @@
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useNavigate } from "react-router";
 import { ArrowRight, Sparkles } from "lucide-react";
 import { categories } from "../../data/categories";
-import { readGame } from "../../game/local-game";
+import { readGame, resetLocalGame } from "../../game/local-game";
 export function ResultPage() {
   const game = readGame();
+  const navigate = useNavigate();
   if (!game?.result) return <Navigate to="/local/setup" replace />;
   const caughtAll = game.spyIds.every((id) => game.result!.caught.includes(id));
   const spiesWonByGuess = Boolean(game.result.spyGuessedWord);
@@ -123,6 +124,15 @@ export function ResultPage() {
       >
         Play another round <ArrowRight size={18} />
       </Link>
+      <button
+        className="btn btn-outline mt-2 w-full rounded-full"
+        onClick={() => {
+          resetLocalGame();
+          navigate("/local/setup");
+        }}
+      >
+        Restart game and clear scores
+      </button>
       <Link className="btn btn-ghost mt-2" to="/">
         Back home
       </Link>

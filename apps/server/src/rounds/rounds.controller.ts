@@ -15,4 +15,5 @@ export class RoundsController {
  @Post('votes') vote(@Param('code') code:string,@Req() req:any,@Body() input:CastVoteDto){return this.rounds.vote(code,req.user.sub,input.targetUserId)}
  @Get('result') result(@Param('code') code:string,@Req() req:any){return this.rounds.result(code,req.user.sub)}
  @Post('rounds/next') next(@Param('code') code:string,@Req() req:any){return this.rounds.next(code,req.user.sub)}
+ @Post('rounds/restart') restart(@Param('code') code:string,@Req() req:any){return this.rounds.restart(code,req.user.sub)}
 }

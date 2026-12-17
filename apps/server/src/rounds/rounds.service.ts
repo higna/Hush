@@ -1,13 +1,15 @@
 import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { randomInt } from 'node:crypto';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import { RoomEntity } from '../rooms/room.entity.js';
 import { RoomPlayerEntity } from '../rooms/room-player.entity.js';
+import { HostElectionVoteEntity } from '../rooms/host-election-vote.entity.js';
 import { GameRoundEntity } from './game-round.entity.js';
 import { RoundVoteEntity } from './round-vote.entity.js';
 import { RoomEventsService } from '../rooms/room-events.service.js';
 import { SuspectMarkEntity } from '../suspects/suspect-mark.entity.js';
+import { ChatMessageEntity } from '../chat/chat-message.entity.js';
 
 const MAX_SPY_GUESSES = 3;
 const words: Record<string, string[]> = {
@@ -419,6 +421,39 @@ export class RoundsService {
     await this.rooms.save(room);
     this.events.publish(room.code);
     return { missionNumber: room.missionNumber, phase: room.phase };
+  }
+
+  async restart(code: string, userId: string) {
+    const result = await this.dataSource.transaction(async (manager) => {
+      const room = await manager.findOne(RoomEntity, {
+        where: { code: code.toUpperCase() },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!room) throw new NotFoundException('Room not found.');
+      if (room.hostUserId !== userId) throw new ForbiddenException('Only the host can restart the game.');
+
+      const rounds = await manager.getRepository(GameRoundEntity).find({
+        where: { roomId: room.id },
+        select: { id: true },
+      });
+      if (rounds.length) {
+        await manager.getRepository(RoundVoteEntity).delete({ roundId: In(rounds.map((round) => round.id)) });
+      }
+      await manager.delete(SuspectMarkEntity, { roomId: room.id });
+      await manager.delete(ChatMessageEntity, { roomId: room.id });
+      await manager.delete(HostElectionVoteEntity, { roomId: room.id });
+      await manager.delete(GameRoundEntity, { roomId: room.id });
+      await manager.update(RoomPlayerEntity, { roomId: room.id }, { score: 0 });
+
+      room.phase = 'lobby';
+      room.missionNumber = 1;
+      room.discussionEndsAt = null;
+      room.hostElectionOpen = false;
+      await manager.save(RoomEntity, room);
+      return { missionNumber: room.missionNumber, phase: room.phase };
+    });
+    this.events.publish(code.toUpperCase());
+    return result;
   }
 
   private resolveAccusation(candidateIds: string[], counts: Record<string, number>, locked: string[], spyCount: number, ballotNumber: number): AccusationDecision {

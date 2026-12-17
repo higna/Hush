@@ -119,6 +119,7 @@ export function RoomPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [suspects, setSuspects] = useState<Suspect[]>([]);
   const [result, setResult] = useState<Result | null>(null);
+  const [botVoteRevealDismissed, setBotVoteRevealDismissed] = useState(false);
   const [candidates, setCandidates] = useState<Player[]>([]);
   const [message, setMessage] = useState("");
   const [spyGuess, setSpyGuess] = useState("");
@@ -163,6 +164,13 @@ export function RoomPage() {
   const roomDeviceProfileIds = roomDeviceProfiles
     .map((profile) => profile.session.user.id)
     .join(":");
+  const botVotesForResult = result?.votes?.filter((vote) =>
+    roomPlayers.some((player) => player.id === vote.voterId && player.isBot),
+  ) ?? [];
+  const showBotVoteReveal = room?.phase === "result"
+    && Boolean(result)
+    && botVotesForResult.length > 0
+    && !botVoteRevealDismissed;
   useEffect(() => {
     const update = () => setSession(getSession());
     window.addEventListener("hush-session-change", update);
@@ -176,6 +184,11 @@ export function RoomPage() {
   useEffect(() => {
     setDeviceProfiles(readLocalDevicePlayers(code));
   }, [code]);
+  useEffect(() => {
+    if (room?.phase === "lobby") {
+      localStorage.removeItem(revealProgressKey(code, room.missionNumber));
+    }
+  }, [code, room?.phase, room?.missionNumber]);
   useEffect(() => {
     if (room?.mode !== "local" || room.phase !== "reveal") return;
     setDeviceReadyIds(readRevealProgress(code, room.missionNumber));
@@ -265,6 +278,9 @@ export function RoomPage() {
     const timer = window.setInterval(() => void load(), 30000);
     return () => window.clearInterval(timer);
   }, [load]);
+  useEffect(() => {
+    if (room?.phase !== "result") setBotVoteRevealDismissed(false);
+  }, [room?.phase, room?.missionNumber]);
   useEffect(() => {
     const endAt = room?.discussionEndsAt;
     if (room?.phase !== "discussion" || !endAt) return;
@@ -1365,7 +1381,38 @@ export function RoomPage() {
           </div>
         </div>
       )}
-      {room?.phase === "result" && result && (
+      {room?.phase === "result" && result && showBotVoteReveal && (
+        <div className="card mt-4 border border-secondary/30 bg-secondary/5">
+          <div className="card-body items-center gap-4 p-5 text-center">
+            <div className="text-[10px] font-extrabold tracking-[.16em] text-secondary">
+              BOT VOTE REVEAL
+            </div>
+            <h2 className="text-3xl font-extrabold">The bot voted.</h2>
+            <p className="text-xs text-base-content/70">Here is what Hush Bot selected:</p>
+            <div className="grid w-full gap-2">
+              {botVotesForResult.map((vote) => {
+                const bot = roomPlayers.find((player) => player.id === vote.voterId);
+                const target = roomPlayers.find((player) => player.id === vote.targetId);
+                return (
+                  <div className="rounded-3xl border border-secondary/30 bg-base-100 px-4 py-4" key={`${vote.ballotNumber}-${vote.voterId}`}>
+                    <div className="text-[10px] font-extrabold tracking-[.16em] text-base-content/60">
+                      {bot?.name || "Hush Bot"} VOTED FOR:
+                    </div>
+                    <div className="mt-2 break-words text-2xl font-black text-secondary">
+                      {target?.name || "Unknown player"}
+                    </div>
+                    <div className="mt-1 text-[10px] text-base-content/50">Ballot {vote.ballotNumber}</div>
+                  </div>
+                );
+              })}
+            </div>
+            <button className="btn btn-primary w-full rounded-full" onClick={() => setBotVoteRevealDismissed(true)}>
+              View debrief <ArrowRight size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+      {room?.phase === "result" && result && !showBotVoteReveal && (
         <div className="card mt-4 border border-base-content/10 bg-base-200">
           <div className="card-body p-4">
             <div
@@ -1444,12 +1491,20 @@ export function RoomPage() {
               </div>
             ))}
             {host && (
-              <button
-                className="btn btn-primary mt-3 rounded-full"
-                onClick={() => void act(`rooms/${code}/rounds/next`)}
-              >
-                Next round <ArrowRight size={16} />
-              </button>
+              <div className="mt-3 grid gap-2">
+                <button
+                  className="btn btn-primary rounded-full"
+                  onClick={() => void act(`rooms/${code}/rounds/next`)}
+                >
+                  Next round <ArrowRight size={16} />
+                </button>
+                <button
+                  className="btn btn-outline rounded-full"
+                  onClick={() => void act(`rooms/${code}/rounds/restart`)}
+                >
+                  Restart game and clear scores
+                </button>
+              </div>
             )}
           </div>
         </div>

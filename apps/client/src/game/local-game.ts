@@ -30,11 +30,37 @@ export type LocalGame = {
     votes?: Array<{ voterId: string; targetId: string; ballotNumber: number }>;
     pointsAwarded?: Record<string, number>;
   };
+  pendingBallot?: {
+    counts: Record<string, number>;
+    ballots: Record<string, string>[];
+    botVotes: Array<{ voterId: string; targetId: string }>;
+  };
 }
 export const DEFAULT_DISCUSSION_DURATION_SECONDS = 300
 const KEY = 'hush_local_game'
 export const readGame = (): LocalGame | null => { try { return JSON.parse(localStorage.getItem(KEY) || 'null') as LocalGame | null } catch { return null } }
 export const writeGame = (game: LocalGame) => localStorage.setItem(KEY, JSON.stringify(game))
+export const resetLocalGame = () => {
+  const game = readGame();
+  if (!game) return;
+  game.players = game.players.map((player) => ({ ...player, score: 0 }));
+  game.word = '';
+  game.spyIds = [];
+  game.spyGuessAttemptsUsed = 0;
+  game.revealIndex = 0;
+  game.suspects = [];
+  game.messages = [];
+  game.votes = {};
+  game.voteHistory = [];
+  game.ballotNumber = 1;
+  game.currentVoterIndex = 0;
+  game.runoffCandidateIds = game.players.map((player) => player.id);
+  game.lockedAccusedUserIds = [];
+  game.discussionEndsAt = null;
+  game.pendingBallot = undefined;
+  game.result = undefined;
+  writeGame(game);
+};
 export const startLocalGame = (players: LocalPlayer[], categoryIds: string[], spyCount: number, discussionDurationSeconds = DEFAULT_DISCUSSION_DURATION_SECONDS, botCount = 0) => {
   const selectedCategoryIds = [...new Set(categoryIds)].filter(id => categories.some(category => category.id === id))
   if (!selectedCategoryIds.length) selectedCategoryIds.push('classic')
