@@ -65,6 +65,7 @@ export function ResultPage() {
               >
                 <span>
                   {i + 1}. {p.name}
+                  {p.isBot && <span className="badge badge-secondary badge-xs ml-2">BOT</span>}
                 </span>
                 <strong className="text-primary">{p.score} pts</strong>
               </div>

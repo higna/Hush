@@ -10,6 +10,7 @@ export class RoomPlayerEntity {
   @Column({ name: 'user_id', type: 'uuid' }) userId!: string;
   @Column({ type: 'integer', default: 0 }) score!: number;
   @Column({ type: 'boolean', default: true }) online!: boolean;
+  @Column({ name: 'is_bot', type: 'boolean', default: false }) isBot!: boolean;
   @Column({ name: 'joined_at', type: 'timestamptz', default: () => 'now()' }) joinedAt!: Date;
   @ManyToOne(() => RoomEntity, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'room_id' }) room!: RoomEntity;
   @ManyToOne(() => UserEntity, { onDelete: 'CASCADE' }) @JoinColumn({ name: 'user_id' }) user!: UserEntity;

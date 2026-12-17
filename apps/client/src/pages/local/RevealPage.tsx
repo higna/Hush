@@ -14,12 +14,15 @@ export function RevealPage() {
   if (!loaded) return <Navigate to="/local/setup" replace />;
   const game = loaded;
   const player = game.players[game.revealIndex];
+  const humanPlayers = game.players.filter((item) => !item.isBot);
+  const currentHumanIndex = humanPlayers.findIndex((item) => item.id === player.id);
+  const nextHumanIndex = game.players.findIndex((item, index) => index > game.revealIndex && !item.isBot);
   const isSpy = game.spyIds.includes(player.id);
   const category = categories.find((c) => c.id === game.categoryId)!;
   function pass() {
     setShown(false);
-    if (game.revealIndex + 1 < game.players.length) {
-      game.revealIndex++;
+    if (nextHumanIndex >= 0) {
+      game.revealIndex = nextHumanIndex;
       writeGame(game);
       navigate("/local/reveal");
     } else {
@@ -40,15 +43,15 @@ export function RevealPage() {
         <EyeOff size={15} /> Cancel round
       </Link>
       <div className="mb-3 flex justify-center gap-1">
-        {game.players.map((p, i) => (
+        {humanPlayers.map((p, i) => (
           <span
-            className={`h-1 w-5 rounded-full ${i === game.revealIndex || i < game.revealIndex ? "bg-primary" : "bg-base-300"}`}
+            className={`h-1 w-5 rounded-full ${i <= currentHumanIndex ? "bg-primary" : "bg-base-300"}`}
             key={p.id}
           />
         ))}
       </div>
       <div className="text-[10px] font-extrabold tracking-[.16em] text-primary">
-        PRIVATE REVEAL · PLAYER {game.revealIndex + 1} OF {game.players.length}
+        PRIVATE REVEAL · PLAYER {currentHumanIndex + 1} OF {humanPlayers.length}
       </div>
       <h1 className="mt-4 text-4xl font-extrabold leading-none">
         Pass to
@@ -97,7 +100,7 @@ export function RevealPage() {
         onClick={() => (shown ? pass() : setShown(true))}
       >
         {shown
-          ? game.revealIndex + 1 < game.players.length
+          ? nextHumanIndex >= 0
             ? "Hide & pass the phone"
             : "Start discussion"
           : "Reveal my role"}{" "}

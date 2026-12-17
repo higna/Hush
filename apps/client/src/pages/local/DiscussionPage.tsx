@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, MessageCircle, ShieldAlert } from "lucide-react";
+import { ArrowRight, MessageCircle, ShieldAlert, Sparkles } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { categories } from "../../data/categories";
 import {
@@ -10,6 +10,8 @@ import {
 export function DiscussionPage() {
   const loaded = readGame();
   const [message, setMessage] = useState("");
+  const [wordGuess, setWordGuess] = useState("");
+  const [guessFeedback, setGuessFeedback] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [secondsLeft, setSecondsLeft] = useState(
@@ -42,6 +44,8 @@ export function DiscussionPage() {
   }, [loaded?.discussionEndsAt, navigate]);
   if (!loaded) return <Navigate to="/local/setup" replace />;
   const game = loaded;
+  game.spyGuessAttemptsUsed ??= 0;
+  const guessesRemaining = Math.max(0, 3 - game.spyGuessAttemptsUsed);
   const category = categories.find((c) => c.id === game.categoryId)!;
   function toggle(id: string) {
     game.suspects = game.suspects.includes(id)
@@ -53,12 +57,32 @@ export function DiscussionPage() {
     event.preventDefault();
     if (!message.trim()) return;
     game.messages.push({
-      from: from || game.players[0].name,
+      from: from || game.players.find((player) => !player.isBot)?.name || game.players[0].name,
       to: to || undefined,
       text: message.trim(),
     });
     writeGame(game);
     setMessage("");
+  }
+  function submitWordGuess(event: FormEvent) {
+    event.preventDefault();
+    if (!wordGuess.trim() || game.spyGuessAttemptsUsed >= 3) return;
+    game.spyGuessAttemptsUsed += 1;
+    const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    if (normalize(wordGuess) === normalize(game.word)) {
+      game.players = game.players.map((player) => ({
+        ...player,
+        score: player.score + (game.spyIds.includes(player.id) ? 2 : 0),
+      }));
+      game.result = { caught: [], counts: {}, spyGuessedWord: true, tieAfterRunoff: false, ballotsPlayed: 0 };
+      writeGame(game);
+      navigate("/local/result");
+      return;
+    }
+    writeGame(game);
+    setWordGuess("");
+    const remaining = 3 - game.spyGuessAttemptsUsed;
+    setGuessFeedback(`That wasn't the word. ${remaining} ${remaining === 1 ? "guess" : "guesses"} left.`);
   }
   return (
     <section className="animate-page-enter flex-1 py-6">
@@ -90,6 +114,27 @@ export function DiscussionPage() {
           <EyeOffIcon /> Secret hidden
         </span>
       </div>
+      <div className="card mb-3 border border-secondary/30 bg-secondary/5">
+        <div className="card-body gap-2 p-4 text-left">
+          <div className="flex items-center gap-2 text-[10px] font-extrabold tracking-widest text-secondary">
+            <Sparkles size={15} /> GUESS THE WORD · {guessesRemaining} SHARED {guessesRemaining === 1 ? "TRY" : "TRIES"} LEFT
+          </div>
+          <p className="text-xs text-base-content/70">Anyone can submit a guess. If the word is correct, the spy team wins immediately.</p>
+          <form className="join w-full" onSubmit={submitWordGuess}>
+            <input
+              className="input input-bordered join-item min-w-0 flex-1"
+              value={wordGuess}
+              onChange={(event) => setWordGuess(event.target.value)}
+              maxLength={160}
+              placeholder="Enter a word guess"
+              aria-label="Guess the secret word"
+            />
+            <button className="btn btn-secondary join-item" disabled={!wordGuess.trim() || game.spyGuessAttemptsUsed >= 3}>Guess</button>
+          </form>
+          {guessFeedback && <p className="text-xs text-base-content/70">{guessFeedback}</p>}
+          {game.spyGuessAttemptsUsed >= 3 && <p className="text-xs text-base-content/60">All three guesses have been used.</p>}
+        </div>
+      </div>
       <div className="card mb-3 border border-base-content/10 bg-base-200">
         <div className="card-body gap-3 p-4">
           <div className="flex items-center justify-between">
@@ -117,6 +162,7 @@ export function DiscussionPage() {
                   </span>
                 </span>
                 {player.name}
+                {player.isBot && <span className="badge badge-secondary badge-xs">BOT</span>}
                 {game.suspects.includes(player.id) && " •"}
               </button>
             ))}
@@ -174,7 +220,7 @@ export function DiscussionPage() {
               onChange={(e) => setFrom(e.target.value)}
             >
               <option value="">As player</option>
-              {game.players.map((p) => (
+              {game.players.filter((p) => !p.isBot).map((p) => (
                 <option key={p.id}>{p.name}</option>
               ))}
             </select>

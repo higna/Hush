@@ -1,20 +1,12 @@
-import { useState, type FormEvent } from "react";
-import { ArrowRight, EyeOff, Sparkles } from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, EyeOff } from "lucide-react";
 import { Navigate, useNavigate } from "react-router";
 import { readGame, writeGame } from "../../game/local-game";
-
-const MAX_SPY_GUESSES = 3;
-
-function normalizeGuess(value: string) {
-  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
-}
 
 export function VotingPage() {
   const loaded = readGame();
   const navigate = useNavigate();
   const [voterIndex, setVoterIndex] = useState(() => loaded?.currentVoterIndex ?? 0);
-  const [guess, setGuess] = useState("");
-  const [guessFeedback, setGuessFeedback] = useState("");
   const [runoffNotice, setRunoffNotice] = useState("");
   if (!loaded) return <Navigate to="/local/setup" replace />;
 
@@ -24,11 +16,28 @@ export function VotingPage() {
   game.currentVoterIndex ??= 0;
   game.runoffCandidateIds ??= game.players.map((player) => player.id);
   game.lockedAccusedUserIds ??= [];
-  game.spyGuessAttemptsUsed ??= 0;
-  const voter = game.players[voterIndex];
+  const humanPlayers = game.players.filter((player) => !player.isBot);
+  const voter = humanPlayers[voterIndex];
   if (!voter) return <Navigate to="/local/setup" replace />;
-  const isSpy = game.spyIds.includes(voter.id);
-  const guessesRemaining = Math.max(0, MAX_SPY_GUESSES - game.spyGuessAttemptsUsed);
+
+  function castBotVotes() {
+    for (const bot of game.players.filter((player) => player.isBot)) {
+      const candidates = game.runoffCandidateIds.filter((id) => id !== bot.id);
+      if (!candidates.length) continue;
+      const weights = candidates.map((id) => 1 + (game.suspects.includes(id) ? 4 : 0));
+      const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+      let selection = Math.random() * totalWeight;
+      let targetId = candidates[candidates.length - 1];
+      for (let index = 0; index < candidates.length; index++) {
+        selection -= weights[index];
+        if (selection < 0) {
+          targetId = candidates[index];
+          break;
+        }
+      }
+      game.votes[bot.id] = targetId;
+    }
+  }
 
   function finishRound(counts: Record<string, number>, ballots: Record<string, string>[], tieAfterRunoff: boolean, finalAccused?: string[]) {
     const accused = finalAccused ? [...finalAccused] : [...game.lockedAccusedUserIds];
@@ -61,15 +70,14 @@ export function VotingPage() {
 
   function cast(targetId: string) {
     game.votes[voter.id] = targetId;
-    if (voterIndex + 1 < game.players.length) {
+    if (voterIndex + 1 < humanPlayers.length) {
       game.currentVoterIndex = voterIndex + 1;
       writeGame(game);
-      setGuessFeedback("");
-      setGuess("");
       setVoterIndex(game.currentVoterIndex);
       return;
     }
 
+    castBotVotes();
     const counts: Record<string, number> = Object.fromEntries(game.players.map((player) => [player.id, 0]));
     Object.values(game.votes).forEach((id) => { counts[id] = (counts[id] || 0) + 1; });
     const ballots = [...game.voteHistory, { ...game.votes }];
@@ -94,8 +102,6 @@ export function VotingPage() {
           writeGame(game);
           setRunoffNotice(`The top votes tied. Runoff ballot: vote among ${tied.map((id) => game.players.find((player) => player.id === id)?.name).filter(Boolean).join(", ")}.`);
           setVoterIndex(0);
-          setGuessFeedback("");
-          setGuess("");
           return;
         }
         finishRound(counts, ballots, true, [...game.lockedAccusedUserIds, ...above]);
@@ -105,29 +111,10 @@ export function VotingPage() {
     finishRound(counts, ballots, false);
   }
 
-  function submitSpyGuess(event: FormEvent) {
-    event.preventDefault();
-    if (!isSpy || guessesRemaining <= 0 || !guess.trim()) return;
-    game.spyGuessAttemptsUsed += 1;
-    if (normalizeGuess(guess) === normalizeGuess(game.word)) {
-      game.players = game.players.map((player) => ({
-        ...player,
-        score: player.score + (game.spyIds.includes(player.id) ? 2 : 0),
-      }));
-      game.result = { caught: [], counts: {}, spyGuessedWord: true, tieAfterRunoff: false, ballotsPlayed: 0 };
-      writeGame(game);
-      navigate("/local/result");
-      return;
-    }
-    writeGame(game);
-    setGuess("");
-    setGuessFeedback(`That guess was not right. ${MAX_SPY_GUESSES - game.spyGuessAttemptsUsed} ${MAX_SPY_GUESSES - game.spyGuessAttemptsUsed === 1 ? "guess" : "guesses"} left for the spy team.`);
-  }
-
   return (
     <section className="animate-page-enter flex flex-1 flex-col justify-center py-8 text-center">
       <div className="text-[10px] font-extrabold tracking-[.16em] text-primary">
-        SECRET BALLOT · PLAYER {voterIndex + 1} OF {game.players.length}
+        SECRET BALLOT · PLAYER {voterIndex + 1} OF {humanPlayers.length}
       </div>
       {runoffNotice && game.ballotNumber > 1 && (
         <div className="alert alert-warning mt-4 text-left text-xs">{runoffNotice}</div>
@@ -147,32 +134,6 @@ export function VotingPage() {
         Who is your <em className="font-serif font-semibold text-primary">suspect?</em>
       </h2>
 
-      {isSpy && guessesRemaining > 0 && (
-        <div className="card mt-4 border border-secondary/30 bg-secondary/5 text-left">
-          <div className="card-body gap-2 p-4">
-            <div className="flex items-center gap-2 text-[10px] font-extrabold tracking-widest text-secondary">
-              <Sparkles size={15} /> SPY WORD GUESS · {guessesRemaining} LEFT
-            </div>
-            <p className="text-xs text-base-content/70">The spy team shares three guesses. A correct guess wins the round immediately.</p>
-            <form className="join w-full" onSubmit={submitSpyGuess}>
-              <input
-                className="input input-bordered join-item min-w-0 flex-1"
-                value={guess}
-                onChange={(event) => setGuess(event.target.value)}
-                maxLength={160}
-                placeholder="Enter your guess"
-                aria-label="Guess the secret word"
-              />
-              <button className="btn btn-secondary join-item" disabled={!guess.trim()} type="submit">Guess</button>
-            </form>
-            {guessFeedback && <p className="text-xs text-error">{guessFeedback}</p>}
-          </div>
-        </div>
-      )}
-      {isSpy && guessesRemaining === 0 && (
-        <p className="mt-3 text-xs text-base-content/60">The spy team has used all three guesses. Cast your vote.</p>
-      )}
-
       <div className="my-5 grid gap-2">
         {game.players
           .filter((player) => player.id !== voter.id && game.runoffCandidateIds.includes(player.id))
@@ -188,6 +149,7 @@ export function VotingPage() {
                 </span>
               </span>
               <strong>{player.name}</strong>
+              {player.isBot && <span className="badge badge-secondary badge-sm">BOT</span>}
               {game.suspects.includes(player.id) && (
                 <span className="badge badge-secondary badge-sm ml-auto">SUSPECT</span>
               )}

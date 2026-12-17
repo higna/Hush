@@ -13,11 +13,17 @@ export function LocalSetupPage() {
   const navigate = useNavigate();
   const [players, setPlayers] = useState(() => {
     const game = readGame();
-    return game?.players ?? readSavedLocalNames().map((name) => ({
+    return game?.players.filter((player) => !player.isBot) ?? readSavedLocalNames().map((name) => ({
       id: crypto.randomUUID(),
       name,
       score: 0,
     }));
+  });
+  const [botCount, setBotCount] = useState(() => {
+    const game = readGame();
+    if (typeof game?.botCount === "number") return game.botCount;
+    const savedHumanCount = game?.players.filter((player) => !player.isBot).length ?? readSavedLocalNames().length;
+    return savedHumanCount === 2 ? 1 : 0;
   });
   const [name, setName] = useState("");
   const [categoryIds, setCategoryIds] = useState<string[]>(() => {
@@ -37,19 +43,26 @@ export function LocalSetupPage() {
         : previousDuration;
     },
   );
-  const maxSpyCount = Math.max(1, Math.floor(players.length / 2));
+  const maxBotCount = Math.max(0, 15 - players.length);
+  const maxSpyCount = Math.max(1, Math.floor((players.length + botCount) / 2));
   useEffect(() => {
     saveLocalNames(players.map((player) => player.name));
   }, [players]);
   useEffect(() => {
     setSpyCount((current) => Math.min(current, maxSpyCount));
   }, [maxSpyCount]);
+  useEffect(() => {
+    setBotCount((current) => Math.min(current, maxBotCount));
+  }, [maxBotCount]);
+  useEffect(() => {
+    if (players.length === 2 && botCount === 0) setBotCount(1);
+  }, [players.length]);
   function addPlayer(event: FormEvent) {
     event.preventDefault();
     const clean = name.trim().slice(0, 20);
     if (
       !clean ||
-      players.length >= 15 ||
+      players.length + botCount >= 15 ||
       players.some((p) => p.name.toLowerCase() === clean.toLowerCase())
     )
       return;
@@ -74,6 +87,7 @@ export function LocalSetupPage() {
       categoryIds,
       spyCount,
       discussionDurationSeconds,
+      botCount,
     );
     navigate("/local/reveal");
   }
@@ -165,7 +179,7 @@ export function LocalSetupPage() {
             />
             <button
               className="btn btn-primary join-item"
-              disabled={players.length >= 15}
+              disabled={players.length + botCount >= 15}
               aria-label="Add player"
             >
               <Plus size={18} />
@@ -193,6 +207,20 @@ export function LocalSetupPage() {
             )}
           </button>
         ))}
+      </div>
+      <div className="card mt-4 border border-base-content/10 bg-base-200">
+        <div className="card-body flex-row items-center justify-between p-4">
+          <div>
+            <div className="text-[10px] font-extrabold tracking-widest">BOT PLAYERS</div>
+            <p className="mt-1 text-xs text-base-content/60">Bots get a role and vote automatically.</p>
+            <p className="mt-1 text-[10px] text-base-content/50">Up to {maxBotCount} bots fit with these players.</p>
+          </div>
+          <div className="join">
+            <button className="btn btn-sm join-item" aria-label="Remove one bot" disabled={botCount <= 0} onClick={() => setBotCount((current) => Math.max(0, current - 1))}><Minus size={14} /></button>
+            <span className="btn btn-sm join-item no-animation min-w-12">{botCount}</span>
+            <button className="btn btn-sm join-item" aria-label="Add one bot" disabled={botCount >= maxBotCount} onClick={() => setBotCount((current) => Math.min(maxBotCount, current + 1))}><Plus size={14} /></button>
+          </div>
+        </div>
       </div>
       <div className="card mt-4 border border-base-content/10 bg-base-200">
         <div className="card-body flex-row items-center justify-between p-4">
@@ -305,7 +333,7 @@ export function LocalSetupPage() {
       <button
         className="btn btn-primary mt-4 w-full rounded-full"
         disabled={
-          players.length < 3 || !namesAreValid || categoryIds.length === 0
+          players.length < 2 || players.length + botCount < 3 || players.length + botCount > 15 || !namesAreValid || categoryIds.length === 0
         }
         onClick={begin}
       >

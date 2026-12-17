@@ -11,6 +11,7 @@ class AddOnlinePlayerDto { @IsEmail() @MaxLength(320) email!: string }
 class RoomSettingsDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(10) @IsString({ each: true }) categoryIds!: string[]
   @IsInt() @Min(1) @Max(10) spyCount!: number
+  @IsOptional() @IsInt() @Min(0) @Max(13) botCount?: number
   @IsInt() @Min(5) @Max(600) discussionDurationSeconds!: number
 }
 
@@ -24,7 +25,7 @@ export class RoomsController {
   @Post(':code/players') addPlayerByEmail(@Param('code') code: string, @Body() input: AddOnlinePlayerDto, @Req() request: any) { return this.rooms.addPlayerByEmail(code, request.user.sub, input.email); }
   @Patch(':code/players/:playerId') renamePlayer(@Param('code') code: string, @Param('playerId') playerId: string, @Body() input: UpdateLocalPlayerDto, @Req() request: any) { return this.rooms.renameLocalPlayer(code, request.user.sub, playerId, input.displayName); }
   @Delete(':code/players/:playerId') removePlayer(@Param('code') code: string, @Param('playerId') playerId: string, @Req() request: any) { return this.rooms.removeLocalPlayer(code, request.user.sub, playerId); }
-  @Put(':code/settings') updateSettings(@Param('code') code: string, @Body() input: RoomSettingsDto, @Req() request: any) { return this.rooms.updateSettings(code, request.user.sub, input.categoryIds, input.spyCount, input.discussionDurationSeconds); }
+  @Put(':code/settings') updateSettings(@Param('code') code: string, @Body() input: RoomSettingsDto, @Req() request: any) { return this.rooms.updateSettings(code, request.user.sub, input.categoryIds, input.spyCount, input.discussionDurationSeconds, input.botCount); }
   @Post(':code/leave') leave(@Param('code') code: string, @Req() request: any) { return this.rooms.leave(code, request.user.sub); }
   @Get(':code/election/candidates') electionCandidates(@Param('code') code: string, @Req() request: any) { return this.rooms.electionCandidates(code, request.user.sub); }
   @Post(':code/election/vote') voteHost(@Param('code') code: string, @Body() input: HostVoteDto, @Req() request: any) { return this.rooms.voteHost(code, request.user.sub, input.candidateId); }

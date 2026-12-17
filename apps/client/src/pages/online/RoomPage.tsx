@@ -35,7 +35,7 @@ import {
   type Session,
 } from "../../lib/api";
 
-type Player = { id: string; name: string; score: number; online: boolean };
+type Player = { id: string; name: string; score: number; online: boolean; isBot?: boolean };
 type Room = {
   code: string;
   hostUserId: string | null;
@@ -43,6 +43,7 @@ type Room = {
   mode: "online" | "local";
   categoryIds: string[];
   spyCount: number;
+  botCount: number;
   discussionDurationSeconds: number;
   discussionEndsAt: string | null;
   phase: string;
@@ -365,6 +366,7 @@ export function RoomPage() {
     1,
     Math.floor((room?.players.filter((player) => player.online).length || 0) / 2),
   );
+  const maxBotCount = Math.max(0, 15 - (room?.players.filter((player) => !player.isBot).length || 0));
   const displayedSpyCount = room?.spyCount || 1;
   function switchLocalPlayer(userId: string) {
     const profile = roomDeviceProfiles.find(
@@ -394,6 +396,7 @@ export function RoomPage() {
       const updated = (await request(`rooms/${code}/settings`, "PUT", {
         categoryIds: categorySelection,
         spyCount: room.spyCount,
+        botCount: room.botCount,
         discussionDurationSeconds: room.discussionDurationSeconds,
       })) as Room;
       setRoom(updated);
@@ -410,6 +413,7 @@ export function RoomPage() {
         const updated = (await request(`rooms/${code}/settings`, "PUT", {
           categoryIds: categorySelection,
           spyCount: room.spyCount,
+          botCount: room.botCount,
           discussionDurationSeconds: room.discussionDurationSeconds,
         })) as Room;
         setRoom(updated);
@@ -454,6 +458,7 @@ export function RoomPage() {
     void act(`rooms/${code}/settings`, "PUT", {
       categoryIds: room.categoryIds,
       spyCount: room.spyCount,
+      botCount: room.botCount,
       discussionDurationSeconds: Math.max(5, Math.min(600, seconds)),
     });
   }
@@ -470,6 +475,16 @@ export function RoomPage() {
     void act(`rooms/${code}/settings`, "PUT", {
       categoryIds: room.categoryIds,
       spyCount: Math.max(1, Math.min(maxSpyCount, spyCount)),
+      botCount: room.botCount,
+      discussionDurationSeconds: room.discussionDurationSeconds,
+    });
+  }
+  function setRoomBotCount(botCount: number) {
+    if (!room) return;
+    void act(`rooms/${code}/settings`, "PUT", {
+      categoryIds: room.categoryIds,
+      spyCount: room.spyCount,
+      botCount: Math.max(0, Math.min(maxBotCount, botCount)),
       discussionDurationSeconds: room.discussionDurationSeconds,
     });
   }
@@ -579,7 +594,7 @@ export function RoomPage() {
   }
   async function submitSpyGuess(event: FormEvent) {
     event.preventDefault();
-    if (!spyGuess.trim() || !role?.isSpy || (role.spyGuessAttemptsRemaining || 0) <= 0) return;
+    if (!spyGuess.trim() || (role?.spyGuessAttemptsRemaining || 0) <= 0) return;
     try {
       setError("");
       const response = await request(`rooms/${code}/spy-guess`, "POST", { guess: spyGuess.trim() }) as {
@@ -798,7 +813,8 @@ export function RoomPage() {
                       {player.id === session.user.id ? " (you)" : ""}
                     </strong>
                   )}
-                  {room.mode === "local" && host && (
+                  {player.isBot && <span className="badge badge-secondary badge-sm">BOT</span>}
+                  {room.mode === "local" && host && !player.isBot && (
                       <div className="flex items-center gap-1">
                         <button
                           className="btn btn-ghost btn-xs"
@@ -877,6 +893,18 @@ export function RoomPage() {
                     Save categories
                   </button>
                 </fieldset>
+                <div className="flex items-center justify-between rounded-box bg-base-100 p-3">
+                  <div>
+                    <div className="text-[10px] font-extrabold tracking-widest">BOT PLAYERS</div>
+                    <p className="mt-1 text-xs text-base-content/60">Bots receive roles and cast secret votes automatically.</p>
+                    <p className="mt-1 text-[10px] text-base-content/50">Up to {maxBotCount} bots fit in this room.</p>
+                  </div>
+                  <div className="join">
+                    <button className="btn btn-sm join-item" aria-label="Remove one bot" disabled={room.botCount <= 0} onClick={() => setRoomBotCount(room.botCount - 1)}><Minus size={14} /></button>
+                    <span className="btn btn-sm join-item no-animation min-w-12">{room.botCount}</span>
+                    <button className="btn btn-sm join-item" aria-label="Add one bot" disabled={room.botCount >= maxBotCount} onClick={() => setRoomBotCount(room.botCount + 1)}><Plus size={14} /></button>
+                  </div>
+                </div>
                 <div className="flex items-center justify-between rounded-box bg-base-100 p-3">
                   <div>
                     <div className="text-[10px] font-extrabold tracking-widest">
@@ -981,6 +1009,7 @@ export function RoomPage() {
                 <button
                   className="btn btn-primary w-full rounded-full"
                   disabled={
+                    room.players.filter((p) => p.online && !p.isBot).length < 2 ||
                     room.players.filter((p) => p.online).length < 3
                   }
                   onClick={() => void startRound()}
@@ -992,9 +1021,11 @@ export function RoomPage() {
                     Your selected categories will be saved when you deal the roles.
                   </p>
                 )}
-                {room.players.length < 3 && (
+                {(room.players.filter((p) => p.online && !p.isBot).length < 2 || room.players.filter((p) => p.online).length < 3) && (
                   <p className="text-center text-[10px] text-base-content/60">
-                    Invite at least 3 players to start.
+                    {room.players.filter((p) => p.online && !p.isBot).length < 2
+                      ? "At least two human players are needed."
+                      : "Add a bot or another human player to reach three participants."}
                   </p>
                 )}
               </div>
@@ -1114,13 +1145,13 @@ export function RoomPage() {
       )}
       {room?.phase === "discussion" && (
         <>
-          {role?.isSpy && (role.spyGuessAttemptsRemaining || 0) > 0 && (
+          {(role?.spyGuessAttemptsRemaining ?? 3) > 0 && (
             <div className="card mt-3 border border-secondary/30 bg-secondary/5">
               <div className="card-body gap-2 p-4">
                 <div className="flex items-center gap-2 text-[10px] font-extrabold tracking-widest text-secondary">
-                  <ShieldAlert size={15} /> SPY WORD GUESS · {role.spyGuessAttemptsRemaining} LEFT
+                  <ShieldAlert size={15} /> GUESS THE WORD · {role?.spyGuessAttemptsRemaining ?? 3} LEFT
                 </div>
-                <p className="text-xs text-base-content/70">The spy team shares three guesses. A correct guess wins the round immediately.</p>
+                <p className="text-xs text-base-content/70">Anyone can submit a guess. If the word is correct, the spy team wins immediately.</p>
                 <form className="join w-full" onSubmit={submitSpyGuess}>
                   <input
                     className="input input-bordered join-item min-w-0 flex-1"
@@ -1136,8 +1167,8 @@ export function RoomPage() {
               </div>
             </div>
           )}
-          {role?.isSpy && (role.spyGuessAttemptsRemaining || 0) === 0 && (
-            <p className="mt-3 text-center text-xs text-base-content/60">The spy team has used all three guesses.</p>
+          {(role?.spyGuessAttemptsRemaining ?? 3) === 0 && (
+            <p className="mt-3 text-center text-xs text-base-content/60">All three shared guesses have been used.</p>
           )}
           <div className="alert my-4 border border-base-content/10 bg-base-200">
             <span className="text-[9px] font-extrabold tracking-widest text-primary">
@@ -1165,7 +1196,7 @@ export function RoomPage() {
                     className="flex items-center justify-between rounded-box bg-base-100 px-3 py-2"
                     key={player.id}
                   >
-                    <span className="text-xs font-bold">{player.name}</span>
+                    <span className="text-xs font-bold">{player.name}{player.isBot ? <span className="badge badge-secondary badge-xs ml-2">BOT</span> : null}</span>
                     <div className="flex flex-wrap justify-end gap-1">
                       {marksFor(player.id).map((mark) => (
                         <span
@@ -1320,7 +1351,7 @@ export function RoomPage() {
                         })
                       }
                     >
-                      {p.name}
+                      {p.name}{p.isBot && <span className="badge badge-secondary badge-sm ml-2">BOT</span>}
                       <ArrowRight size={15} className="ml-auto text-primary" />
                     </button>
                   ))}
@@ -1374,6 +1405,7 @@ export function RoomPage() {
               <div className="flex justify-between text-xs" key={p.id}>
                 <span>
                   {i + 1}. {p.name}
+                  {p.isBot && <span className="badge badge-secondary badge-xs ml-2">BOT</span>}
                 </span>
                 <strong className="text-primary">{p.score} pts</strong>
               </div>

@@ -9,6 +9,7 @@ export class RoomEntity {
   @Column({ length: 16, default: 'online' }) mode!: 'online' | 'local';
   @Column({ name: 'category_ids', type: 'jsonb', default: () => `'["classic"]'::jsonb` }) categoryIds!: string[];
   @Column({ name: 'spy_count', type: 'smallint', default: 1 }) spyCount!: number;
+  @Column({ name: 'bot_count', type: 'smallint', default: 0 }) botCount!: number;
   @Column({ name: 'discussion_duration_seconds', type: 'smallint', default: 300 }) discussionDurationSeconds!: number;
   @Column({ name: 'discussion_ends_at', type: 'timestamptz', nullable: true }) discussionEndsAt!: Date | null;
   @Column({ length: 24, default: 'lobby' }) phase!: string;

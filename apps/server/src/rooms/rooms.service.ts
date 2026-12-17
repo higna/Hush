@@ -57,10 +57,10 @@ export class RoomsService {
     const members = await this.players.find({ where: { roomId: room.id }, relations: { user: true }, order: { joinedAt: 'ASC' } })
     return {
       id: room.id, code: room.code, hostUserId: room.hostUserId, hostElectionOpen: room.hostElectionOpen, mode: room.mode,
-      categoryIds: room.categoryIds?.length ? room.categoryIds : ['classic'], spyCount: room.spyCount,
+      categoryIds: room.categoryIds?.length ? room.categoryIds : ['classic'], spyCount: room.spyCount, botCount: room.botCount || 0,
       discussionDurationSeconds: room.discussionDurationSeconds, discussionEndsAt: room.discussionEndsAt,
       phase: room.phase, missionNumber: room.missionNumber,
-      players: members.map(member => ({ id: member.userId, name: member.user.fullName, avatarUrl: member.user.avatarUrl, score: member.score, online: member.online })),
+      players: members.map(member => ({ id: member.userId, name: member.user.fullName, avatarUrl: member.user.avatarUrl, score: member.score, online: member.online, isBot: member.isBot })),
     }
   }
 
@@ -104,6 +104,7 @@ export class RoomsService {
     if (!name || name.length > 20) throw new ConflictException('Display names must be 1 to 20 characters.')
     const membership = await this.players.findOne({ where: { roomId: room.id, userId: playerUserId } })
     if (!membership) throw new NotFoundException('Player is not in this room.')
+    if (membership.isBot) throw new ConflictException('Bot names are managed with the bot count setting.')
     const user = await this.dataSource.getRepository(UserEntity).findOneBy({ id: playerUserId })
     if (!user?.googleSubject.startsWith('local:')) throw new ConflictException('Only local player profiles can be renamed by the host.')
     user.fullName = name
@@ -120,12 +121,13 @@ export class RoomsService {
     if (room.hostUserId === playerUserId) throw new ConflictException('The host cannot remove themselves from the room.')
     const membership = await this.players.findOne({ where: { roomId: room.id, userId: playerUserId } })
     if (!membership) throw new NotFoundException('Player is not in this room.')
+    if (membership.isBot) throw new ConflictException('Change the bot count in host settings instead.')
     await this.players.remove(membership)
     this.events.publish(room.code)
     return this.getByCode(room.code)
   }
 
-  async updateSettings(code: string, userId: string, categoryIds: string[], spyCount: number, discussionDurationSeconds: number) {
+  async updateSettings(code: string, userId: string, categoryIds: string[], spyCount: number, discussionDurationSeconds: number, botCount?: number) {
     const room = await this.findRoom(code)
     if (room.hostUserId !== userId) throw new ConflictException('Only the host can change room settings.')
     if (room.phase !== 'lobby') throw new ConflictException('Settings can only change before the round starts.')
@@ -136,10 +138,45 @@ export class RoomsService {
     if (discussionDurationSeconds < 5 || discussionDurationSeconds > 600 || discussionDurationSeconds % 5 !== 0) {
       throw new ConflictException('Discussion time must be between 5 seconds and 10 minutes in 5-second steps.')
     }
-    room.categoryIds = selectedCategories
-    room.spyCount = spyCount
-    room.discussionDurationSeconds = discussionDurationSeconds
-    await this.rooms.save(room)
+    const desiredBotCount = botCount ?? room.botCount ?? 0
+    await this.dataSource.transaction(async manager => {
+      const lockedRoom = await manager.findOne(RoomEntity, { where: { id: room.id }, lock: { mode: 'pessimistic_write' } })
+      if (!lockedRoom) throw new NotFoundException('Room code was not found.')
+      if (lockedRoom.hostUserId !== userId) throw new ConflictException('Only the host can change room settings.')
+      if (lockedRoom.phase !== 'lobby') throw new ConflictException('Settings can only change before the round starts.')
+      const humanCount = await manager.count(RoomPlayerEntity, { where: { roomId: room.id, isBot: false } })
+      if (humanCount + desiredBotCount > 15) {
+        throw new ConflictException(`This room supports 15 participants. Only ${Math.max(0, 15 - humanCount)} bot seats are available.`)
+      }
+      const bots = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, isBot: true }, order: { joinedAt: 'ASC' } })
+      const users = manager.getRepository(UserEntity)
+      while (bots.length < desiredBotCount) {
+        const suffix = randomUUID()
+        const botUser = await users.save(users.create({
+          googleSubject: `bot:${suffix}`,
+          email: `bot-${suffix}@bots.hush.invalid`,
+          fullName: `Hush Bot ${String(bots.length + 1).padStart(2, '0')}`,
+          avatarUrl: null,
+          role: 'player',
+        }))
+        bots.push(await manager.save(RoomPlayerEntity, manager.create(RoomPlayerEntity, {
+          roomId: room.id,
+          userId: botUser.id,
+          online: true,
+          isBot: true,
+        })))
+      }
+      while (bots.length > desiredBotCount) {
+        const bot = bots.pop()!
+        await manager.remove(RoomPlayerEntity, bot)
+        await users.delete({ id: bot.userId })
+      }
+      lockedRoom.categoryIds = selectedCategories
+      lockedRoom.spyCount = spyCount
+      lockedRoom.botCount = desiredBotCount
+      lockedRoom.discussionDurationSeconds = discussionDurationSeconds
+      await manager.save(RoomEntity, lockedRoom)
+    })
     this.events.publish(room.code)
     return this.getByCode(room.code)
   }
@@ -152,7 +189,7 @@ export class RoomsService {
     await this.players.save(member)
     if (room.hostUserId === userId) {
       room.hostUserId = null
-      room.hostElectionOpen = await this.players.exist({ where: { roomId: room.id, online: true } })
+      room.hostElectionOpen = await this.players.exist({ where: { roomId: room.id, online: true, isBot: false } })
       await this.rooms.save(room)
       await this.electionVotes.delete({ roomId: room.id })
     }
@@ -163,15 +200,15 @@ export class RoomsService {
   async electionCandidates(code: string, userId: string) {
     const room = await this.findRoom(code)
     if (!await this.players.exist({ where: { roomId: room.id, userId } })) throw new ConflictException('Join this room to vote.')
-    const members = await this.players.find({ where: { roomId: room.id, online: true }, relations: { user: true } })
+    const members = await this.players.find({ where: { roomId: room.id, online: true, isBot: false }, relations: { user: true } })
     return members.map(member => ({ id: member.userId, name: member.user.fullName }))
   }
 
   async voteHost(code: string, voterId: string, candidateId: string) {
     const room = await this.findRoom(code)
     if (!room.hostElectionOpen) throw new ConflictException('There is no host election open.')
-    const voter = await this.players.findOne({ where: { roomId: room.id, userId: voterId, online: true } })
-    const candidate = await this.players.findOne({ where: { roomId: room.id, userId: candidateId, online: true } })
+    const voter = await this.players.findOne({ where: { roomId: room.id, userId: voterId, online: true, isBot: false } })
+    const candidate = await this.players.findOne({ where: { roomId: room.id, userId: candidateId, online: true, isBot: false } })
     if (!voter || !candidate) throw new NotFoundException('Only active players can vote in this election.')
     let ballot = await this.electionVotes.findOne({ where: { roomId: room.id, voterUserId: voterId } })
     if (ballot) {
@@ -181,7 +218,7 @@ export class RoomsService {
       await this.electionVotes.save(this.electionVotes.create({ roomId: room.id, voterUserId: voterId, candidateUserId: candidateId }))
     }
     const ballots = await this.electionVotes.find({ where: { roomId: room.id } })
-    const needed = Math.floor((await this.players.count({ where: { roomId: room.id, online: true } }) / 2)) + 1
+    const needed = Math.floor((await this.players.count({ where: { roomId: room.id, online: true, isBot: false } }) / 2)) + 1
     const totals = new Map<string, number>()
     ballots.forEach(vote => totals.set(vote.candidateUserId, (totals.get(vote.candidateUserId) || 0) + 1))
     const winner = [...totals.entries()].find(([, votes]) => votes >= needed)

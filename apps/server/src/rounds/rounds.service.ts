@@ -7,6 +7,7 @@ import { RoomPlayerEntity } from '../rooms/room-player.entity.js';
 import { GameRoundEntity } from './game-round.entity.js';
 import { RoundVoteEntity } from './round-vote.entity.js';
 import { RoomEventsService } from '../rooms/room-events.service.js';
+import { SuspectMarkEntity } from '../suspects/suspect-mark.entity.js';
 
 const MAX_SPY_GUESSES = 3;
 const words: Record<string, string[]> = {
@@ -62,7 +63,9 @@ export class RoundsService {
     if (room.hostUserId !== userId) throw new ForbiddenException('Only the host can start the round.');
     if (room.phase !== 'lobby') throw new ConflictException('The room is already playing.');
     const members = await this.players.find({ where: { roomId: room.id, online: true } });
-    if (members.length < 3) throw new ConflictException('At least three players must be online.');
+    const humans = members.filter((member) => !member.isBot);
+    if (humans.length < 2) throw new ConflictException('At least two human players must be online.');
+    if (members.length < 3) throw new ConflictException('Add at least one bot or another human player.');
     if (members.length < room.spyCount * 2) {
       throw new ConflictException(`At least ${room.spyCount * 2} active players are needed for ${room.spyCount} spies.`);
     }
@@ -82,7 +85,7 @@ export class RoundsService {
       categoryId,
       secretWord: pool[randomInt(pool.length)],
       spyUserIds: spies,
-      revealedUserIds: [],
+      revealedUserIds: members.filter((member) => member.isBot).map((member) => member.userId),
       spyGuessAttempts: 0,
       ballotNumber: 1,
       runoffCandidateIds: [],
@@ -104,6 +107,7 @@ export class RoundsService {
     const round = await this.latest(room.id);
     if (!round) throw new NotFoundException('The round has not started.');
     const active = await this.players.find({ where: { roomId: room.id, online: true } });
+    const humanActive = active.filter((player) => !player.isBot);
     const activeIds = new Set(active.map((player) => player.userId));
     const revealedIds = round.revealedUserIds || [];
     const isSpy = round.spyUserIds.includes(userId);
@@ -124,10 +128,10 @@ export class RoundsService {
       requiredVotes: round.phase === 'voting' ? active.length : 0,
       ballotNumber,
       ballotCandidateIds: round.runoffCandidateIds?.length ? round.runoffCandidateIds : active.map((player) => player.userId),
-      spyGuessAttemptsRemaining: isSpy ? Math.max(0, MAX_SPY_GUESSES - (round.spyGuessAttempts || 0)) : 0,
+      spyGuessAttemptsRemaining: Math.max(0, MAX_SPY_GUESSES - (round.spyGuessAttempts || 0)),
       hasRevealed: revealedIds.includes(userId),
-      revealedCount: revealedIds.filter((id) => activeIds.has(id)).length,
-      requiredRevealCount: round.phase === 'reveal' ? active.length : 0,
+      revealedCount: humanActive.filter((player) => revealedIds.includes(player.userId)).length,
+      requiredRevealCount: round.phase === 'reveal' ? humanActive.length : 0,
     };
   }
 
@@ -137,15 +141,15 @@ export class RoundsService {
       if (!room) throw new NotFoundException('Room not found.');
       const round = await manager.findOne(GameRoundEntity, { where: { roomId: room.id, missionNumber: room.missionNumber }, lock: { mode: 'pessimistic_write' } });
       if (!round) throw new NotFoundException('The round has not started.');
-      const member = await manager.findOne(RoomPlayerEntity, { where: { roomId: room.id, userId, online: true } });
+      const member = await manager.findOne(RoomPlayerEntity, { where: { roomId: room.id, userId, online: true, isBot: false } });
       if (!member) throw new ForbiddenException('Only active players can continue from reveal.');
       if (round.phase === 'discussion') {
-        const active = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true } });
+        const active = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true, isBot: false } });
         return { phase: round.phase, revealedCount: active.length, requiredRevealCount: active.length };
       }
       if (round.phase !== 'reveal') throw new ConflictException('Role reveal is not open.');
       round.revealedUserIds = [...new Set([...(round.revealedUserIds || []), userId])];
-      const active = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true } });
+      const active = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true, isBot: false } });
       const revealedCount = active.filter((player) => round.revealedUserIds.includes(player.userId)).length;
       if (revealedCount >= active.length) {
         round.phase = 'discussion';
@@ -168,9 +172,8 @@ export class RoundsService {
       if (!room) throw new NotFoundException('Room not found.');
       const round = await manager.findOne(GameRoundEntity, { where: { roomId: room.id, missionNumber: room.missionNumber }, lock: { mode: 'pessimistic_write' } });
       if (!round) throw new NotFoundException('The round has not started.');
-      const member = await manager.findOne(RoomPlayerEntity, { where: { roomId: room.id, userId, online: true } });
-      if (!member) throw new ForbiddenException('Only active players can guess the word.');
-      if (!round.spyUserIds.includes(userId)) throw new ForbiddenException('Only a spy can guess the word.');
+      const member = await manager.findOne(RoomPlayerEntity, { where: { roomId: room.id, userId, online: true, isBot: false } });
+      if (!member) throw new ForbiddenException('Only active human players can guess the word.');
       if (round.phase !== 'discussion') throw new ConflictException('Word guesses are only open during discussion.');
       if (round.spyGuessAttempts >= MAX_SPY_GUESSES) throw new ConflictException('The spies have used all three guesses.');
 
@@ -208,7 +211,9 @@ export class RoundsService {
 
   async startVoting(code: string, userId: string) {
     const room = await this.getRoom(code);
-    await this.requirePlayer(room.id, userId);
+    if (!await this.players.exist({ where: { roomId: room.id, userId, isBot: false } })) {
+      throw new ForbiddenException('Only human players can start voting.');
+    }
     const round = await this.latest(room.id);
     if (!round) throw new ConflictException('Voting is not available now.');
     if (round.phase === 'voting') return this.publicRound(round);
@@ -238,7 +243,8 @@ export class RoundsService {
       if (!round || round.phase !== 'voting') throw new ConflictException('Voting is not open.');
       const eligible = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true } });
       const eligibleIds = new Set(eligible.map((player) => player.userId));
-      if (!eligibleIds.has(userId)) throw new ForbiddenException('Only active players can vote.');
+      const humanEligible = eligible.filter((player) => !player.isBot);
+      if (!humanEligible.some((player) => player.userId === userId)) throw new ForbiddenException('Only active human players can vote.');
       if (!eligibleIds.has(targetUserId)) throw new NotFoundException('Player is not active in this room.');
       if (userId === targetUserId) throw new ForbiddenException('You cannot vote for yourself.');
 
@@ -252,8 +258,25 @@ export class RoundsService {
       if (existing) throw new ConflictException('Your vote has already been recorded for this ballot.');
       await votesRepository.save(votesRepository.create({ roundId: round.id, ballotNumber, voterUserId: userId, targetUserId }));
 
-      const cast = await votesRepository.find({ where: { roundId: round.id, ballotNumber } });
-      const activeVotes = cast.filter((vote) => eligibleIds.has(vote.voterUserId));
+      let cast = await votesRepository.find({ where: { roundId: round.id, ballotNumber } });
+      let activeVotes = cast.filter((vote) => eligibleIds.has(vote.voterUserId));
+      const humanVoterIds = new Set(humanEligible.map((player) => player.userId));
+      const humanVotes = activeVotes.filter((vote) => humanVoterIds.has(vote.voterUserId));
+      if (humanVotes.length < humanEligible.length) {
+        return { votesSubmitted: humanVotes.length, requiredVotes: eligible.length, phase: round.phase, ballotNumber };
+      }
+
+      const marks = await manager.find(SuspectMarkEntity, { where: { roomId: room.id, roundId: round.id } });
+      const botVotes = activeVotes.map((vote) => vote.voterUserId);
+      for (const bot of eligible.filter((player) => player.isBot)) {
+        if (botVotes.includes(bot.userId)) continue;
+        const targetUserId = this.chooseBotVote(bot.userId, candidateIds, eligible, marks);
+        if (!targetUserId) continue;
+        await votesRepository.save(votesRepository.create({ roundId: round.id, ballotNumber, voterUserId: bot.userId, targetUserId }));
+        botVotes.push(bot.userId);
+      }
+      cast = await votesRepository.find({ where: { roundId: round.id, ballotNumber } });
+      activeVotes = cast.filter((vote) => eligibleIds.has(vote.voterUserId));
       const counts: Record<string, number> = Object.fromEntries(eligible.map((player) => [player.userId, 0]));
       for (const vote of activeVotes) {
         if (counts[vote.targetUserId] !== undefined) counts[vote.targetUserId] += 1;
@@ -341,7 +364,7 @@ export class RoundsService {
       spies: members.filter((player) => result.spies.includes(player.userId)).map((player) => ({ id: player.userId, name: player.user.fullName })),
       caught: result.caught,
       counts: result.counts,
-      players: members.map((player) => ({ id: player.userId, name: player.user.fullName, score: player.score })),
+      players: members.map((player) => ({ id: player.userId, name: player.user.fullName, score: player.score, online: player.online, isBot: player.isBot })),
       spyGuessedWord: Boolean(result.spyGuessedWord),
       guessedBy: result.guessedBy || null,
       tieAfterRunoff: Boolean(result.tieAfterRunoff),
@@ -383,6 +406,26 @@ export class RoundsService {
 
   private normalizeGuess(value: string) {
     return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  private chooseBotVote(botUserId: string, candidateIds: string[], eligible: RoomPlayerEntity[], marks: SuspectMarkEntity[]) {
+    const eligibleIds = new Set(eligible.map((player) => player.userId));
+    const candidates = candidateIds.filter((id) => id !== botUserId && eligibleIds.has(id));
+    if (!candidates.length) return null;
+    const suspicionCounts = new Map<string, number>();
+    for (const mark of marks) {
+      if (candidates.includes(mark.targetUserId)) {
+        suspicionCounts.set(mark.targetUserId, (suspicionCounts.get(mark.targetUserId) || 0) + 1);
+      }
+    }
+    const weights = candidates.map((id) => 1 + (suspicionCounts.get(id) || 0) * 4);
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    let selected = randomInt(totalWeight);
+    for (let index = 0; index < candidates.length; index++) {
+      selected -= weights[index];
+      if (selected < 0) return candidates[index];
+    }
+    return candidates[candidates.length - 1];
   }
 
   private publicRound(round: GameRoundEntity) {
