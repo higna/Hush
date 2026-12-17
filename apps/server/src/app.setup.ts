@@ -13,6 +13,9 @@ export function configureApp(app: NestExpressApplication, config: ConfigService)
   app.setGlobalPrefix('api', {
     exclude: [
       { path: '/', method: RequestMethod.GET },
+      { path: 'api', method: RequestMethod.GET },
+      { path: 'health', method: RequestMethod.GET },
+      { path: 'health/dashboard.js', method: RequestMethod.GET },
       { path: 'health/live.json', method: RequestMethod.GET },
       { path: 'health/ready.json', method: RequestMethod.GET },
       { path: 'health/data.json', method: RequestMethod.GET },

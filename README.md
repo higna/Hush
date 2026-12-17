@@ -6,7 +6,9 @@ Hush is a social deduction game. Players share a secret word, except for the spy
 
 - `apps/client`: React, React Router, Vite, Tailwind CSS, and DaisyUI.
 - `apps/server`: NestJS modules and TypeORM backed by PostgreSQL.
-- `docker-compose.yml`: local PostgreSQL service.
+- `docker-compose.yml`: PostgreSQL, API, and client containers.
+- `ops`: Docker images and Nginx configuration for deployment.
+- `docs/deploy.md`: Docker Compose, Vercel, and Render deployment guide.
 
 ## Local setup
 
@@ -19,3 +21,5 @@ The one device flow uses separate routes for setup, role reveal, discussion, vot
 Google sign-in exchanges an authorization code on the server. Access JWTs expire after 15 minutes by default; the browser refreshes them before expiry using a rotating, HTTP-only refresh cookie backed by hashed PostgreSQL tokens. Only the access JWT is kept in the browser session.
 
 The superadmin health dashboard reports API and PostgreSQL status and can send a manual health ping. Server keep-alive pings `/health/live.json` every 10 minutes while enabled; its setting is persisted in PostgreSQL. Set `BACKEND_URL` to the API's reachable base URL in deployed environments. `KEEP_ALIVE_ENABLED` sets the initial state; after the first start, the saved superadmin setting takes precedence. Health status is available at `/health/data.json`, readiness at `/health/ready.json`, and liveness at `/health/live.json`.
+
+Run the complete stack with Docker using `docker compose up --build -d`. For deployment instructions, see [docs/deploy.md](docs/deploy.md).

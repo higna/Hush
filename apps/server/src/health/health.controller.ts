@@ -1,22 +1,22 @@
-import { Controller, Get, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common'
+import { Controller, Get, Header, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js'
 import { HealthService } from './health.service.js'
 import { SuperadminGuard } from './superadmin.guard.js'
 import { KeepAliveService } from './keep-alive.service.js'
+import { apiHomePage, apiLandingPage, healthDashboardPage, healthDashboardScript } from './health-pages.js'
 
 @Controller()
 export class ApiRootController {
   @Get()
+  @Header('Content-Type', 'text/html; charset=utf-8')
   getWelcome() {
-    return {
-      name: 'Hush API',
-      status: 'online',
-      api: '/api',
-      health: '/api/health',
-      healthStatus: '/health/data.json',
-      readiness: '/health/ready.json',
-      liveness: '/health/live.json',
-    }
+    return apiHomePage()
+  }
+
+  @Get('api')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  apiReference() {
+    return apiLandingPage()
   }
 }
 
@@ -27,7 +27,7 @@ export class HealthController {
     private readonly keepAlive: KeepAliveService,
   ) {}
 
-  @Get()
+  @Get('ready')
   readiness() {
     return this.health.readiness()
   }
@@ -66,6 +66,18 @@ export class HealthController {
 @Controller()
 export class PublicHealthController {
   constructor(private readonly health: HealthService) {}
+
+  @Get('health')
+  @Header('Content-Type', 'text/html; charset=utf-8')
+  dashboard() {
+    return healthDashboardPage()
+  }
+
+  @Get('health/dashboard.js')
+  @Header('Content-Type', 'application/javascript; charset=utf-8')
+  dashboardScript() {
+    return healthDashboardScript()
+  }
 
   @Get('health/live.json')
   liveData() {

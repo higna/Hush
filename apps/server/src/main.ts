@@ -41,7 +41,7 @@ async function bootstrap() {
   logger.log(`Server running on port: ${port}`)
   logger.log(`Welcome page: ${backendUrl}/`)
   logger.log(`API base: ${backendUrl}/api`)
-  logger.log(`Health readiness: ${backendUrl}/api/health`)
+  logger.log(`Health readiness: ${backendUrl}/health/ready.json`)
   logger.log(`Health status: ${backendUrl}/health/data.json`)
   logger.log(`Liveness endpoint: ${backendUrl}/health/live.json`)
   logger.log('--------------------------------------------------')
