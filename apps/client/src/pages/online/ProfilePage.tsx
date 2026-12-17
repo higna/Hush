@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { ArrowLeft, Save, UserRound } from "lucide-react";
-import { Link } from "react-router";
+import { Activity, ArrowLeft, Save, UserRound } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router";
 import {
   apiFetch,
   getSession,
@@ -12,12 +12,25 @@ import {
 type ProfileResponse = { name: string };
 
 export function ProfilePage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const returnTo = (location.state as { from?: string } | null)?.from;
   const [session, setSession] = useState<Session | null>(getSession);
   const [displayName, setDisplayName] = useState(() => getSession()?.user.name ?? "");
   const [loading, setLoading] = useState(() => !getSession());
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+
+  function goBack() {
+    if (returnTo?.startsWith("/") && !returnTo.startsWith("//") && returnTo !== "/profile") {
+      navigate(returnTo);
+      return;
+    }
+    const historyIndex = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+    if (historyIndex > 0) navigate(-1);
+    else navigate("/");
+  }
 
   useEffect(() => {
     if (session) return;
@@ -72,9 +85,9 @@ export function ProfilePage() {
 
   return (
     <section className="animate-page-enter flex-1 py-6">
-      <Link className="btn btn-ghost btn-sm mb-6 px-0 text-base-content/70" to="/online">
-        <ArrowLeft size={16} /> Back to online play
-      </Link>
+      <button className="btn btn-ghost btn-sm mb-6 px-0 text-base-content/70" onClick={goBack} type="button">
+        <ArrowLeft size={16} /> Back
+      </button>
       <div className="mb-2 flex items-center gap-2 text-[10px] font-extrabold tracking-[.16em] text-primary">
         <UserRound size={15} /> PLAYER ACCOUNT
       </div>
@@ -120,6 +133,11 @@ export function ProfilePage() {
               {saving ? <span className="loading loading-spinner loading-xs" /> : <Save size={16} />}
               {saving ? "Saving…" : "Save profile"}
             </button>
+            {session.user.role === "superadmin" && (
+              <Link className="btn btn-outline w-full rounded-full" to="/admin">
+                <Activity size={16} /> Health dashboard
+              </Link>
+            )}
           </div>
         </form>
       )}

@@ -3,6 +3,7 @@ import {
   Link,
   Outlet,
   RouterProvider,
+  useLocation,
 } from "react-router";
 import { ArrowLeft, ArrowRight, UserRound } from "lucide-react";
 import { LocalSetupPage } from "./pages/local/LocalSetupPage";
@@ -18,6 +19,9 @@ import { AdminPage } from "./pages/online/AdminPage";
 import { ProfilePage } from "./pages/online/ProfilePage";
 
 function Layout() {
+  const location = useLocation();
+  const returnTo = `${location.pathname}${location.search}${location.hash}`;
+
   return (
     <main className="mx-auto flex min-h-dvh w-full max-w-lg flex-col px-5 pb-[env(safe-area-inset-bottom)]">
       <header className="flex h-16 items-center justify-between border-b border-base-content/10">
@@ -37,6 +41,7 @@ function Layout() {
           <Link
             className="btn btn-circle btn-ghost btn-sm border border-base-content/10"
             to="/profile"
+            state={{ from: returnTo }}
             title="Your profile"
             aria-label="Your profile"
           >
