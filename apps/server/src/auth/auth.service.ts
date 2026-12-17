@@ -80,7 +80,7 @@ export class AuthService implements OnApplicationBootstrap {
     } else {
       user.googleSubject = profile.sub
       user.email = email
-      user.fullName = profile.name || user.fullName
+      // Keep the player's Hush display name when they sign in again.
       user.avatarUrl = profile.picture || user.avatarUrl
       user.role = role
     }
@@ -111,15 +111,14 @@ export class AuthService implements OnApplicationBootstrap {
     }
   }
 
-  async updateLocalDisplayName(userId: string, displayName: string) {
+  async updateDisplayName(userId: string, displayName: string) {
     const name = displayName.trim()
     if (!name || name.length > 20) throw new BadRequestException('Display name must be 1 to 20 characters.')
     const user = await this.users.findOneBy({ id: userId })
-    if (!user) throw new UnauthorizedException('Local profile was not found.')
-    if (!user.googleSubject.startsWith('local:')) throw new UnauthorizedException('Only a local profile can be renamed here.')
+    if (!user) throw new UnauthorizedException('Profile was not found.')
     user.fullName = name
     await this.users.save(user)
-    return { id: user.id, email: user.email, name: user.fullName, avatarUrl: user.avatarUrl, role: user.role, isLocal: true }
+    return { id: user.id, email: user.email, name: user.fullName, avatarUrl: user.avatarUrl, role: user.role, isLocal: user.googleSubject.startsWith('local:') }
   }
 
   async refreshSession(refreshToken?: string): Promise<TokenPair> {

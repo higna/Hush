@@ -8,7 +8,7 @@ class GoogleSignInDto {
   @IsString() @IsNotEmpty() code!: string
 }
 class LocalPlayerDto { @IsString() @MinLength(1) @MaxLength(20) displayName!: string }
-class LocalProfileDto { @IsString() @MinLength(1) @MaxLength(20) displayName!: string }
+class ProfileDto { @IsString() @MinLength(1) @MaxLength(20) displayName!: string }
 
 const REFRESH_COOKIE = 'hush_refresh'
 
@@ -30,9 +30,9 @@ export class AuthController {
 
   @Patch('profile')
   @UseGuards(JwtAuthGuard)
-  updateProfile(@Body() input: LocalProfileDto, @Req() request: Request) {
+  updateProfile(@Body() input: ProfileDto, @Req() request: Request) {
     this.assertBrowserRequest(request)
-    return this.auth.updateLocalDisplayName((request as Request & { user: { sub: string } }).user.sub, input.displayName)
+    return this.auth.updateDisplayName((request as Request & { user: { sub: string } }).user.sub, input.displayName)
   }
 
   @Post('refresh')

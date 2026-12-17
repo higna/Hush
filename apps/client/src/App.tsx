@@ -15,6 +15,7 @@ import { LocalWifiPage } from "./pages/local/LocalWifiPage";
 import { OnlinePage } from "./pages/online/OnlinePage";
 import { RoomPage } from "./pages/online/RoomPage";
 import { AdminPage } from "./pages/online/AdminPage";
+import { ProfilePage } from "./pages/online/ProfilePage";
 
 function Layout() {
   return (
@@ -207,6 +208,7 @@ const router = createBrowserRouter([
       { path: "/local/result", element: <ResultPage /> },
       { path: "/rules", element: <RulesPage /> },
       { path: "/online", element: <OnlinePage /> },
+      { path: "/profile", element: <ProfilePage /> },
       { path: "/admin", element: <AdminPage /> },
       { path: "/room/:code", element: <RoomPage /> },
       { path: "*", element: <NotFoundPage /> },
