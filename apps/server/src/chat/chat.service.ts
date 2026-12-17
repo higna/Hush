@@ -7,6 +7,7 @@ import { RoomPlayerEntity } from '../rooms/room-player.entity.js';
 import { RoomEventsService } from '../rooms/room-events.service.js';
 import { GameRoundEntity } from '../rounds/game-round.entity.js';
 import { BotReplyService } from './bot-reply.service.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 const categoryNames: Record<string, string> = {
   classic: 'Classic', everyday: 'Everyday', naija: 'Naija', adventure: 'Adventure',
@@ -25,7 +26,8 @@ export class ChatService {
     @InjectRepository(GameRoundEntity) private readonly rounds: Repository<GameRoundEntity>,
     private readonly events: RoomEventsService,
     private readonly botReplies: BotReplyService,
-  ) {}
+    private readonly notifications: NotificationsService,
+  ) { }
 
   private async access(code: string, userId: string) {
     const room = await this.rooms.findOne({ where: { code: code.toUpperCase() } });
@@ -77,6 +79,13 @@ export class ChatService {
       text: clean,
     }));
     this.events.publish(room.code);
+
+    if (taggedPlayer && !taggedPlayer.isBot && taggedPlayer.userId !== userId) {
+      void this.notifications.notifyUsers(
+        [taggedPlayer.userId],
+        { title: 'You were tagged in Hush', body: 'Open the room to see the discussion.', url: `/room/${room.code}`, tag: `hush-${room.code}-mention` },
+      );
+    }
 
     if (taggedPlayer?.isBot) {
       void this.replyToBot(room, userId, taggedPlayer, clean).catch((error: unknown) => {

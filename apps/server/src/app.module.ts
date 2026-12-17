@@ -9,6 +9,7 @@ import { ChatModule } from './chat/chat.module.js';
 import { SuspectsModule } from './suspects/suspects.module.js';
 import { RoundsModule } from './rounds/rounds.module.js';
 import { HealthModule } from './health/health.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { HealthModule } from './health/health.module.js';
     SuspectsModule,
     RoundsModule,
     HealthModule,
+    NotificationsModule,
   ],
 })
 export class AppModule {}

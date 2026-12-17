@@ -11,6 +11,9 @@ export class GameRoundEntity {
   @Column({name:'revealed_user_ids',type:'jsonb',default:()=>"'[]'::jsonb"}) revealedUserIds!:string[];
   @Column({name:'spy_guess_attempts',type:'smallint',default:0}) spyGuessAttempts!:number;
   @Column({name:'ballot_number',type:'smallint',default:1}) ballotNumber!:number;
+  @Column({name:'accusation_number',type:'smallint',default:1}) accusationNumber!:number;
+  @Column({name:'is_runoff',type:'boolean',default:false}) isRunoff!:boolean;
+  @Column({name:'had_runoff_tie',type:'boolean',default:false}) hadRunoffTie!:boolean;
   @Column({name:'runoff_candidate_ids',type:'jsonb',default:()=>"'[]'::jsonb"}) runoffCandidateIds!:string[];
   @Column({name:'locked_accused_user_ids',type:'jsonb',default:()=>"'[]'::jsonb"}) lockedAccusedUserIds!:string[];
   @Column({length:24,default:'discussion'}) phase!:string;

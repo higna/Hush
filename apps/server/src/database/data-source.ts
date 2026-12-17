@@ -13,6 +13,7 @@ import { GameRoundEntity } from '../rounds/game-round.entity.js';
 import { RoundVoteEntity } from '../rounds/round-vote.entity.js';
 import { HealthSettingsEntity } from '../health/health-settings.entity.js';
 import { RefreshTokenEntity } from '../auth/refresh-token.entity.js';
+import { PushSubscriptionEntity } from '../notifications/push-subscription.entity.js';
 
 const currentDir = dirname(fileURLToPath(import.meta.url));
 const rootEnvPath = resolve(currentDir, '../../../../.env');
@@ -20,4 +21,4 @@ config({ path: rootEnvPath, quiet: true });
 config({ path: `${rootEnvPath}.example`, quiet: true });
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('Set DATABASE_URL in the repository root .env or .env.example before running migrations.');
-export default new DataSource({ type: 'postgres', url: databaseUrl, entities: [UserEntity, RefreshTokenEntity, RoomEntity, RoomPlayerEntity, HostElectionVoteEntity, ChatMessageEntity, SuspectMarkEntity, GameRoundEntity, RoundVoteEntity, HealthSettingsEntity], migrations: [resolve(currentDir, '../migrations/*{.js,.ts}')], migrationsTableName: 'migrations', synchronize: false });
+export default new DataSource({ type: 'postgres', url: databaseUrl, entities: [UserEntity, RefreshTokenEntity, PushSubscriptionEntity, RoomEntity, RoomPlayerEntity, HostElectionVoteEntity, ChatMessageEntity, SuspectMarkEntity, GameRoundEntity, RoundVoteEntity, HealthSettingsEntity], migrations: [resolve(currentDir, '../migrations/*{.js,.ts}')], migrationsTableName: 'migrations', synchronize: false });

@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { Navigate, useNavigate, useParams } from "react-router";
 import { io } from "socket.io-client";
+import toast from "react-hot-toast";
 import { categories } from "../../data/categories";
 import { readSavedLocalNames, rememberLocalName, renameSavedLocalName } from "../../game/local-roster";
 import {
@@ -59,6 +60,11 @@ type Role = {
   votesSubmitted?: number;
   requiredVotes?: number;
   ballotNumber?: number;
+  accusationNumber?: number;
+  accusationCount?: number;
+  isRunoff?: boolean;
+  isAccused?: boolean;
+  accusedPlayerIds?: string[];
   ballotCandidateIds?: string[];
   spyGuessAttemptsRemaining?: number;
   hasRevealed?: boolean;
@@ -86,6 +92,7 @@ type Result = {
   category: string;
   spies: Array<{ id: string; name: string }>;
   caught: string[];
+  accused?: string[];
   players: Player[];
   counts: Record<string, number>;
   votes?: Array<{ voterId: string; targetId: string; ballotNumber: number }>;
@@ -532,11 +539,25 @@ export function RoomPage() {
     }
   }
   async function removeLocalPlayer(player: Player) {
-    if (!window.confirm(`Remove ${player.name} from this local room?`)) return;
-    const removed = await act(`rooms/${code}/players/${player.id}`, "DELETE");
-    if (!removed) return;
-    removeLocalDevicePlayer(code, player.id);
-    setDeviceProfiles(readLocalDevicePlayers(code));
+    toast.custom((notification) => (
+      <div className="flex max-w-sm items-center gap-3 rounded-2xl border border-base-content/10 bg-base-100 p-4 text-sm shadow-xl">
+        <span className="flex-1">Remove <strong>{player.name}</strong> from this local room?</span>
+        <button
+          className="btn btn-error btn-xs rounded-full"
+          onClick={() => {
+            toast.dismiss(notification.id);
+            void (async () => {
+              const removed = await act(`rooms/${code}/players/${player.id}`, "DELETE");
+              if (!removed) return;
+              removeLocalDevicePlayer(code, player.id);
+              setDeviceProfiles(readLocalDevicePlayers(code));
+            })();
+          }}
+          type="button"
+        >Remove</button>
+        <button className="btn btn-ghost btn-xs rounded-full" onClick={() => toast.dismiss(notification.id)} type="button">Cancel</button>
+      </div>
+    ), { duration: Infinity, position: "top-center" });
   }
   async function addLocalWifiPlayer(event: FormEvent) {
     event.preventDefault();
@@ -914,7 +935,7 @@ export function RoomPage() {
                 <div className="flex items-center justify-between rounded-box bg-base-100 p-3">
                   <div>
                     <div className="text-[10px] font-extrabold tracking-widest">BOT PLAYERS</div>
-                    <p className="mt-1 text-xs text-base-content/60">Bots receive roles and cast secret votes automatically.</p>
+                    <p className="mt-1 text-xs text-base-content/60">Bots use public chat and suspicion marks to infer a vote. Each bot only knows its own role.</p>
                     <p className="mt-1 text-[10px] text-base-content/50">Up to {maxBotCount} bots fit in this room.</p>
                   </div>
                   <div className="join">
@@ -1339,14 +1360,22 @@ export function RoomPage() {
         <div className="card mt-4 border border-base-content/10 bg-base-200">
           <div className="card-body p-4 text-center">
             <div className="text-[10px] font-extrabold tracking-widest text-primary">
-              {role?.ballotNumber && role.ballotNumber > 1 ? `RUNOFF BALLOT ${role.ballotNumber}` : "SECRET VOTE"}
+              {role?.isRunoff
+                ? `RUNOFF BALLOT ${role.ballotNumber || ""}`
+                : `ACCUSE ${role?.accusationNumber || 1} OF ${role?.accusationCount || room.spyCount}`}
             </div>
-            <h2 className="text-2xl font-extrabold">Who is the spy?</h2>
+            <h2 className="text-2xl font-extrabold">Who should be voted out?</h2>
             <p className="text-xs text-base-content/70">
-              {role?.ballotNumber && role.ballotNumber > 1
-                ? "The first vote tied. Choose only among the tied candidates."
-                : "Choose one person. Your vote stays private."}
+              {role?.isRunoff
+                ? "The top vote was tied. Choose only among the tied candidates."
+                : "Vote one person out. The remaining spies will be voted on in separate ballots."}
             </p>
+            {role?.accusedPlayerIds?.length ? (
+              <p className="text-xs text-base-content/65">
+                Voted out so far: {role.accusedPlayerIds.map((id) => room.players.find((player) => player.id === id)?.name || "Player").join(", ")}
+                {role.isAccused ? " · You can still vote for a remaining candidate." : ""}
+              </p>
+            ) : null}
             <p className="text-[10px] text-base-content/55">
               {role?.votesSubmitted || 0} /{" "}
               {role?.requiredVotes || room.players.length} votes received
@@ -1425,7 +1454,7 @@ export function RoomPage() {
                   : result.caught.length
                     ? `${result.caught.length} of ${result.spies.length} spies were caught.`
                   : result.tieAfterRunoff
-                    ? "The runoff stayed tied. Remaining candidates were not accused. Correct votes still earned points."
+                    ? "A runoff stayed tied during the accusation sequence. No one was voted out in that round; points were still awarded for correct votes."
                     : "The spy escaped."}
             </div>
             <div className="text-[10px] font-extrabold tracking-widest text-primary">
@@ -1434,6 +1463,11 @@ export function RoomPage() {
             <h2 className="text-2xl font-extrabold">{result.secret}</h2>
             <p className="text-xs text-base-content/60">{result.category}</p>
             <div className="divider my-1" />
+            {result.accused?.length ? (
+              <p className="text-xs text-base-content/70">
+                Voted out in order: {result.accused.map((id) => roomPlayers.find((player) => player.id === id)?.name || "Player").join(", ")}
+              </p>
+            ) : null}
             <div className="text-[10px] font-extrabold tracking-widest">
               THE SPY
             </div>

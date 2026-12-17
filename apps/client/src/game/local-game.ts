@@ -18,11 +18,15 @@ export type LocalGame = {
   votes: Record<string, string>;
   voteHistory: Record<string, string>[];
   ballotNumber: number;
+  accusationNumber: number;
+  isRunoff: boolean;
+  hadRunoffTie: boolean;
   currentVoterIndex: number;
   runoffCandidateIds: string[];
   lockedAccusedUserIds: string[];
   result?: {
     caught: string[];
+    accused?: string[];
     counts: Record<string, number>;
     spyGuessedWord?: boolean;
     tieAfterRunoff?: boolean;
@@ -53,6 +57,9 @@ export const resetLocalGame = () => {
   game.votes = {};
   game.voteHistory = [];
   game.ballotNumber = 1;
+  game.accusationNumber = 1;
+  game.isRunoff = false;
+  game.hadRunoffTie = false;
   game.currentVoterIndex = 0;
   game.runoffCandidateIds = game.players.map((player) => player.id);
   game.lockedAccusedUserIds = [];
@@ -81,7 +88,7 @@ export const startLocalGame = (players: LocalPlayer[], categoryIds: string[], sp
   const shuffled = [...participants].sort(() => Math.random() - .5)
   if (participants.length < 3) throw new Error('Add two human players and at least one bot to start.')
   if (participants.length < spyCount * 2) throw new Error(`At least ${spyCount * 2} participants are needed for ${spyCount} spies.`)
-  const game: LocalGame = { players: participants, categoryIds: selectedCategoryIds, categoryId, spyCount, botCount, discussionDurationSeconds, discussionEndsAt: null, word: category.words[Math.floor(Math.random() * category.words.length)], spyIds: shuffled.slice(0, spyCount).map(player => player.id), spyGuessAttemptsUsed: 0, revealIndex: 0, suspects: [], messages: [], votes: {}, voteHistory: [], ballotNumber: 1, currentVoterIndex: 0, runoffCandidateIds: participants.map(player => player.id), lockedAccusedUserIds: [] }
+  const game: LocalGame = { players: participants, categoryIds: selectedCategoryIds, categoryId, spyCount, botCount, discussionDurationSeconds, discussionEndsAt: null, word: category.words[Math.floor(Math.random() * category.words.length)], spyIds: shuffled.slice(0, spyCount).map(player => player.id), spyGuessAttemptsUsed: 0, revealIndex: 0, suspects: [], messages: [], votes: {}, voteHistory: [], ballotNumber: 1, accusationNumber: 1, isRunoff: false, hadRunoffTie: false, currentVoterIndex: 0, runoffCandidateIds: participants.map(player => player.id), lockedAccusedUserIds: [] }
   writeGame(game)
   return game
 }

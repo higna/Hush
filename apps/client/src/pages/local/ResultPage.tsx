@@ -38,18 +38,23 @@ export function ResultPage() {
           ? "Spy team wins!"
           : caughtAll
             ? "Spy team caught!"
-            : game.result.tieAfterRunoff
-              ? "Vote tied."
-              : game.result.caught.length
-                ? "Some spies were caught."
+            : game.result.caught.length
+              ? "Some spies were caught."
+              : game.result.tieAfterRunoff
+                ? "Vote tied."
                 : "The spy escaped."}
       </h1>
       {spiesWonByGuess && <p className="mt-2 text-sm text-secondary">The spy guessed the word and ended the round.</p>}
-      {game.result.tieAfterRunoff && <p className="mt-2 text-sm text-base-content/70">The runoff stayed tied, so the remaining candidates were not accused. Correct votes still earned points.</p>}
+      {game.result.tieAfterRunoff && <p className="mt-2 text-sm text-base-content/70">A runoff stayed tied during the accusation sequence. No one was voted out in that round; points were still awarded for correct votes.</p>}
       <p className="mt-2 text-sm text-base-content/70">
         The secret was <strong className="text-primary">{game.word}</strong> ·{" "}
         {category.name}
       </p>
+      {game.result.accused?.length ? (
+        <p className="mt-2 text-sm text-base-content/70">
+          Voted out in order: {game.result.accused.map((id) => game.players.find((player) => player.id === id)?.name || "Player").join(", ")}
+        </p>
+      ) : null}
       <div className="card mt-5 border border-base-content/10 bg-base-200 text-left">
         <div className="card-body p-4">
           <div className="text-[10px] font-extrabold tracking-widest">

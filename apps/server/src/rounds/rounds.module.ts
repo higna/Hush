@@ -8,5 +8,7 @@ import { RoundsService } from './rounds.service.js';
 import { GameRoundEntity } from './game-round.entity.js';
 import { RoundVoteEntity } from './round-vote.entity.js';
 import { RoomsModule } from '../rooms/rooms.module.js';
-@Module({imports:[TypeOrmModule.forFeature([RoomEntity,RoomPlayerEntity,GameRoundEntity,RoundVoteEntity]),AuthModule,RoomsModule],controllers:[RoundsController],providers:[RoundsService]})
+import { NotificationsModule } from '../notifications/notifications.module.js';
+import { ChatModule } from '../chat/chat.module.js';
+@Module({imports:[TypeOrmModule.forFeature([RoomEntity,RoomPlayerEntity,GameRoundEntity,RoundVoteEntity]),AuthModule,RoomsModule,NotificationsModule,ChatModule],controllers:[RoundsController],providers:[RoundsService]})
 export class RoundsModule{}

@@ -17,6 +17,7 @@ import { OnlinePage } from "./pages/online/OnlinePage";
 import { RoomPage } from "./pages/online/RoomPage";
 import { AdminPage } from "./pages/online/AdminPage";
 import { ProfilePage } from "./pages/online/ProfilePage";
+import { PwaInstallButton } from "./components/PwaInstallButton";
 
 function Layout() {
   const location = useLocation();
@@ -133,6 +134,10 @@ function HomePage() {
         <span>·</span>
         <span>FREE TO PLAY</span>
       </div>
+      <div className="mt-6 flex flex-col items-center gap-2 border-t border-base-content/10 pt-5 text-center">
+        <p className="text-xs text-base-content/65">Install Hush to play local games offline.</p>
+        <div className="w-full max-w-xs"><PwaInstallButton /></div>
+      </div>
     </section>
   );
 }
@@ -171,7 +176,7 @@ function RulesPage() {
         {[
           [
             "01 · GET YOUR ROLE",
-            "Everyone sees a secret word except the spy. The host chooses the category; Hush picks the word.",
+            "Everyone sees a secret word except the spies. The host chooses the category; Hush picks the word. A round can have one spy for every two participants.",
           ],
           [
             "02 · ASK QUESTIONS",
@@ -183,7 +188,7 @@ function RulesPage() {
           ],
           [
             "04 · VOTE & SCORE",
-            "Vote for who you think is the spy. Players who identify a spy earn points; a spy who escapes earns points too.",
+            "With multiple spies, players vote one person out at a time, then vote again among the remaining candidates until each spy has had a vote. A tie gets a runoff before the next accusation. Points are awarded when the sequence is complete: regular players earn 1 point for voting for any spy, and each uncaught spy earns 2. If the word is guessed during discussion, every spy earns 2.",
           ],
         ].map(([title, description]) => (
           <div

@@ -11,10 +11,12 @@ import { GameRoundEntity } from '../rounds/game-round.entity.js';
 import { BotReplyController } from './bot-reply.controller.js';
 import { BotReplyService } from './bot-reply.service.js';
 import { GroqService } from './groq.service.js';
+import { NotificationsModule } from '../notifications/notifications.module.js';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([ChatMessageEntity, RoomEntity, RoomPlayerEntity, GameRoundEntity]), AuthModule, RoomsModule],
+  imports: [TypeOrmModule.forFeature([ChatMessageEntity, RoomEntity, RoomPlayerEntity, GameRoundEntity]), AuthModule, RoomsModule, NotificationsModule],
   controllers: [ChatController, BotReplyController],
   providers: [ChatService, BotReplyService, GroqService],
+  exports: [BotReplyService],
 })
 export class ChatModule {}

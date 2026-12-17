@@ -15,6 +15,9 @@ export function VotingPage() {
 
   const game = loaded;
   game.ballotNumber ??= 1;
+  game.accusationNumber ??= 1;
+  game.isRunoff ??= game.ballotNumber > 1;
+  game.hadRunoffTie ??= false;
   game.voteHistory ??= [];
   game.currentVoterIndex ??= 0;
   game.runoffCandidateIds ??= game.players.map((player) => player.id);
@@ -27,7 +30,19 @@ export function VotingPage() {
     for (const bot of game.players.filter((player) => player.isBot)) {
       const candidates = game.runoffCandidateIds.filter((id) => id !== bot.id);
       if (!candidates.length) continue;
-      const weights = candidates.map((id) => 1 + (game.suspects.includes(id) ? 4 : 0));
+      const suspicionWords = /spy|suspect|suspicious|lying|lie|guilty|trust|vote for|does not know|doesn't know/i;
+      const weights = candidates.map((id) => {
+        const candidate = game.players.find((player) => player.id === id);
+        const name = candidate?.name.toLowerCase() || '';
+        const chatScore = name
+          ? game.messages.filter((message) => {
+              const mentionsCandidate = message.text.toLowerCase().includes(name)
+                || message.to?.toLowerCase() === name;
+              return mentionsCandidate && suspicionWords.test(message.text);
+            }).length * 3
+          : 0;
+        return 1 + (game.suspects.includes(id) ? 4 : 0) + chatScore;
+      });
       const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
       let selection = Math.random() * totalWeight;
       let targetId = candidates[candidates.length - 1];
@@ -44,13 +59,6 @@ export function VotingPage() {
 
   function finishRound(counts: Record<string, number>, ballots: Record<string, string>[], tieAfterRunoff: boolean, finalAccused?: string[]) {
     const accused = finalAccused ? [...finalAccused] : [...game.lockedAccusedUserIds];
-    if (!tieAfterRunoff && !finalAccused) {
-      const ranked = game.runoffCandidateIds
-        .filter((id) => (counts[id] || 0) > 0)
-        .sort((left, right) => (counts[right] || 0) - (counts[left] || 0));
-      const remainingSlots = Math.max(0, game.spyCount - accused.length);
-      accused.push(...ranked.slice(0, remainingSlots));
-    }
     const caught = game.spyIds.filter((id) => accused.includes(id));
     const correctVoters = new Set(
       ballots.flatMap((ballot) => Object.entries(ballot)
@@ -75,9 +83,10 @@ export function VotingPage() {
     game.voteHistory = ballots;
     game.result = {
       caught,
+      accused,
       counts,
       spyGuessedWord: false,
-      tieAfterRunoff,
+      tieAfterRunoff: tieAfterRunoff || game.hadRunoffTie,
       ballotsPlayed: ballots.length,
       votes,
       pointsAwarded,
@@ -91,34 +100,49 @@ export function VotingPage() {
     game.pendingBallot = undefined;
     setPendingBallot(null);
     const { counts, ballots } = pending;
-    const slots = Math.max(0, game.spyCount - game.lockedAccusedUserIds.length);
     const ranked = game.runoffCandidateIds
       .filter((id) => (counts[id] || 0) > 0)
       .sort((left, right) => (counts[right] || 0) - (counts[left] || 0));
-
-    if (slots > 0 && ranked.length > slots) {
-      const cutoff = counts[ranked[slots - 1]] || 0;
-      const above = ranked.filter((id) => counts[id] > cutoff);
-      const tied = ranked.filter((id) => counts[id] === cutoff);
-      const needed = slots - above.length;
-      if (tied.length > needed) {
-        if (game.ballotNumber === 1) {
-          game.voteHistory = ballots;
-          game.lockedAccusedUserIds = [...game.lockedAccusedUserIds, ...above];
-          game.runoffCandidateIds = tied;
-          game.ballotNumber = 2;
-          game.currentVoterIndex = 0;
-          game.votes = {};
-          writeGame(game);
-          setRunoffNotice(`The top votes tied. Runoff ballot: vote among ${tied.map((id) => game.players.find((player) => player.id === id)?.name).filter(Boolean).join(", ")}.`);
-          setVoterIndex(0);
-          return;
-        }
-        finishRound(counts, ballots, true, [...game.lockedAccusedUserIds, ...above]);
-        return;
-      }
+    const leaders = ranked.length
+      ? ranked.filter((id) => counts[id] === counts[ranked[0]])
+      : [];
+    if (leaders.length > 1 && !game.isRunoff) {
+      game.voteHistory = ballots;
+      game.runoffCandidateIds = leaders;
+      game.isRunoff = true;
+      game.ballotNumber += 1;
+      game.currentVoterIndex = 0;
+      game.votes = {};
+      writeGame(game);
+      const names = leaders.map((id) => game.players.find((player) => player.id === id)?.name).filter(Boolean).join(", ");
+      setRunoffNotice(`Accusation ${game.accusationNumber} tied. Runoff vote among ${names}.`);
+      setVoterIndex(0);
+      return;
     }
-    finishRound(counts, ballots, false);
+
+    const accusedId = leaders.length === 1 ? leaders[0] : null;
+    if (accusedId) game.lockedAccusedUserIds.push(accusedId);
+    else if (game.isRunoff) game.hadRunoffTie = true;
+    game.isRunoff = false;
+    game.accusationNumber += 1;
+    if (game.accusationNumber > game.spyCount) {
+      finishRound(counts, ballots, game.hadRunoffTie, [...game.lockedAccusedUserIds]);
+      return;
+    }
+
+    game.voteHistory = ballots;
+    game.runoffCandidateIds = game.players
+      .map((player) => player.id)
+      .filter((id) => !game.lockedAccusedUserIds.includes(id));
+    game.ballotNumber += 1;
+    game.currentVoterIndex = 0;
+    game.votes = {};
+    writeGame(game);
+    const accusedName = accusedId ? game.players.find((player) => player.id === accusedId)?.name : null;
+    setRunoffNotice(accusedName
+      ? `${accusedName} was voted out. Now vote for accusation ${game.accusationNumber} of ${game.spyCount}.`
+      : `The runoff tied, so no one was voted out. Now vote for accusation ${game.accusationNumber} of ${game.spyCount}.`);
+    setVoterIndex(0);
   }
 
   function continueAfterBotVote() {
@@ -157,7 +181,7 @@ export function VotingPage() {
     return (
       <section className="animate-page-enter flex flex-1 flex-col justify-center py-8 text-center">
         <div className="text-[10px] font-extrabold tracking-[.16em] text-secondary">
-          BALLOT {game.ballotNumber} · BOT VOTE
+          {game.isRunoff ? "RUNOFF" : `ACCUSATION ${game.accusationNumber} OF ${game.spyCount}`} · BOT VOTE
         </div>
         <h1 className="mt-3 text-4xl font-extrabold">The bot voted.</h1>
         <p className="mt-2 text-sm text-base-content/70">Human votes are in. Here is how the bot voted:</p>
@@ -187,7 +211,7 @@ export function VotingPage() {
   return (
     <section className="animate-page-enter flex flex-1 flex-col justify-center py-8 text-center">
       <div className="text-[10px] font-extrabold tracking-[.16em] text-primary">
-        SECRET BALLOT · PLAYER {voterIndex + 1} OF {humanPlayers.length}
+        {game.isRunoff ? "RUNOFF BALLOT" : `ACCUSATION ${game.accusationNumber} OF ${game.spyCount}`} · PLAYER {voterIndex + 1} OF {humanPlayers.length}
       </div>
       {runoffNotice && game.ballotNumber > 1 && (
         <div className="alert alert-warning mt-4 text-left text-xs">{runoffNotice}</div>
@@ -200,11 +224,11 @@ export function VotingPage() {
           {voter.name}
         </h1>
         <p className="mt-2 text-xs text-base-content/70">
-          {game.ballotNumber > 1 ? "Runoff vote · choose among the tied candidates" : "Choose one player for your secret vote."}
+          {game.isRunoff ? "Runoff vote · choose among the tied candidates" : "Vote one player out. The remaining spies will be voted on in separate rounds."}
         </p>
       </div>
       <h2 className="mt-5 text-2xl font-extrabold">
-        Who is your <em className="font-serif font-semibold text-primary">suspect?</em>
+        Who should be <em className="font-serif font-semibold text-primary">voted out?</em>
       </h2>
 
       <div className="my-5 grid gap-2">

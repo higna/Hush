@@ -10,6 +10,8 @@ import { RoundVoteEntity } from './round-vote.entity.js';
 import { RoomEventsService } from '../rooms/room-events.service.js';
 import { SuspectMarkEntity } from '../suspects/suspect-mark.entity.js';
 import { ChatMessageEntity } from '../chat/chat-message.entity.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
+import { BotReplyService } from '../chat/bot-reply.service.js';
 
 const MAX_SPY_GUESSES = 3;
 const words: Record<string, string[]> = {
@@ -29,10 +31,6 @@ const names: Record<string, string> = {
   animals: 'Animals', movies: 'Movies & Shows', professions: 'Professions', sports: 'Sports', objects: 'Objects',
 };
 
-type AccusationDecision =
-  | { status: 'runoff'; locked: string[]; candidates: string[] }
-  | { status: 'finish'; accused: string[]; tieAfterRunoff: boolean };
-
 @Injectable()
 export class RoundsService {
   constructor(
@@ -42,6 +40,8 @@ export class RoundsService {
     @InjectRepository(RoundVoteEntity) private readonly votes: Repository<RoundVoteEntity>,
     private readonly dataSource: DataSource,
     private readonly events: RoomEventsService,
+    private readonly notifications: NotificationsService,
+    private readonly botReplies: BotReplyService,
   ) {}
 
   private async getRoom(code: string) {
@@ -90,6 +90,9 @@ export class RoundsService {
       revealedUserIds: members.filter((member) => member.isBot).map((member) => member.userId),
       spyGuessAttempts: 0,
       ballotNumber: 1,
+      accusationNumber: 1,
+      isRunoff: false,
+      hadRunoffTie: false,
       runoffCandidateIds: [],
       lockedAccusedUserIds: [],
       phase: 'reveal',
@@ -100,6 +103,10 @@ export class RoundsService {
     room.discussionEndsAt = null;
     await this.rooms.save(room);
     this.events.publish(room.code);
+    void this.notifications.notifyUsers(
+      members.filter((member) => !member.isBot).map((member) => member.userId),
+      { title: 'A new round is ready', body: 'Open Hush to reveal your role.', url: `/room/${room.code}`, tag: `hush-${room.code}-round` },
+    );
     return this.publicRound(round);
   }
 
@@ -111,6 +118,7 @@ export class RoundsService {
     const active = await this.players.find({ where: { roomId: room.id, online: true } });
     const humanActive = active.filter((player) => !player.isBot);
     const activeIds = new Set(active.map((player) => player.userId));
+    const accusedIds = round.lockedAccusedUserIds || [];
     const revealedIds = round.revealedUserIds || [];
     const isSpy = round.spyUserIds.includes(userId);
     const ballotNumber = round.ballotNumber || 1;
@@ -127,9 +135,14 @@ export class RoundsService {
       phase: round.phase,
       hasVoted,
       votesSubmitted,
-      requiredVotes: round.phase === 'voting' ? active.length : 0,
       ballotNumber,
-      ballotCandidateIds: round.runoffCandidateIds?.length ? round.runoffCandidateIds : active.map((player) => player.userId),
+      accusationNumber: round.accusationNumber || 1,
+      accusationCount: room.spyCount,
+      isRunoff: Boolean(round.isRunoff),
+      isAccused: accusedIds.includes(userId),
+      accusedPlayerIds: accusedIds,
+      requiredVotes: round.phase === 'voting' ? active.length : 0,
+      ballotCandidateIds: round.runoffCandidateIds?.length ? round.runoffCandidateIds : active.map((player) => player.userId).filter((id) => !accusedIds.includes(id)),
       spyGuessAttemptsRemaining: Math.max(0, MAX_SPY_GUESSES - (round.spyGuessAttempts || 0)),
       hasRevealed: revealedIds.includes(userId),
       revealedCount: humanActive.filter((player) => revealedIds.includes(player.userId)).length,
@@ -209,6 +222,14 @@ export class RoundsService {
       };
     });
     this.events.publish(code.toUpperCase());
+    if (response.phase === 'result') {
+      const room = await this.getRoom(code);
+      const members = await this.players.find({ where: { roomId: room.id, isBot: false } });
+      void this.notifications.notifyUsers(
+        members.map((member) => member.userId),
+        { title: 'Round complete', body: 'The result of your Hush round is ready.', url: `/room/${room.code}`, tag: `hush-${room.code}-result` },
+      );
+    }
     return response;
   }
 
@@ -228,6 +249,9 @@ export class RoundsService {
     const active = await this.players.find({ where: { roomId: room.id, online: true } });
     round.phase = 'voting';
     round.ballotNumber = 1;
+    round.accusationNumber = 1;
+    round.isRunoff = false;
+    round.hadRunoffTie = false;
     round.runoffCandidateIds = active.map((player) => player.userId);
     round.lockedAccusedUserIds = [];
     room.phase = 'voting';
@@ -235,26 +259,34 @@ export class RoundsService {
     await this.rounds.save(round);
     await this.rooms.save(room);
     this.events.publish(room.code);
+    const humanPlayers = active.filter((player) => !player.isBot);
+    void this.notifications.notifyUsers(
+      humanPlayers.map((player) => player.userId),
+      { title: 'Voting is open', body: 'The discussion has ended. Cast your vote in Hush.', url: `/room/${room.code}`, tag: `hush-${room.code}-voting` },
+    );
     return this.publicRound(round);
   }
 
   async vote(code: string, userId: string, targetUserId: string) {
+    const aiBotVotes = await this.prepareBotVotes(code, userId, targetUserId).catch(() => new Map<string, string>());
     const response = await this.dataSource.transaction(async (manager) => {
       const room = await manager.findOne(RoomEntity, { where: { code: code.toUpperCase() }, lock: { mode: 'pessimistic_write' } });
       if (!room) throw new NotFoundException('Room not found.');
       const round = await manager.findOne(GameRoundEntity, { where: { roomId: room.id, missionNumber: room.missionNumber }, lock: { mode: 'pessimistic_write' } });
       if (!round || round.phase !== 'voting') throw new ConflictException('Voting is not open.');
-      const eligible = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true } });
+      const active = await manager.find(RoomPlayerEntity, { where: { roomId: room.id, online: true } });
+      const accusedIds = round.lockedAccusedUserIds || [];
+      const eligible = active;
       const eligibleIds = new Set(eligible.map((player) => player.userId));
       const humanEligible = eligible.filter((player) => !player.isBot);
-      if (!humanEligible.some((player) => player.userId === userId)) throw new ForbiddenException('Only active human players can vote.');
+      if (!humanEligible.some((player) => player.userId === userId)) throw new ForbiddenException('Only active players can vote.');
       if (!eligibleIds.has(targetUserId)) throw new NotFoundException('Player is not active in this room.');
       if (userId === targetUserId) throw new ForbiddenException('You cannot vote for yourself.');
 
       const ballotNumber = round.ballotNumber || 1;
       const candidateIds = round.runoffCandidateIds?.length ? round.runoffCandidateIds : [...eligibleIds];
       if (!candidateIds.includes(targetUserId)) {
-        throw new ForbiddenException('The runoff is only open to the tied candidates.');
+        throw new ForbiddenException('That player is not available on this ballot.');
       }
       const votesRepository = manager.getRepository(RoundVoteEntity);
       const existing = await votesRepository.findOne({ where: { roundId: round.id, ballotNumber, voterUserId: userId } });
@@ -273,14 +305,17 @@ export class RoundsService {
       const botVotes = activeVotes.map((vote) => vote.voterUserId);
       for (const bot of eligible.filter((player) => player.isBot)) {
         if (botVotes.includes(bot.userId)) continue;
-        const targetUserId = this.chooseBotVote(bot.userId, candidateIds, eligible, marks);
-        if (!targetUserId) continue;
-        await votesRepository.save(votesRepository.create({ roundId: round.id, ballotNumber, voterUserId: bot.userId, targetUserId }));
+        const aiTargetId = aiBotVotes.get(`${round.id}:${ballotNumber}:${bot.userId}`);
+        const botTargetId = aiTargetId && aiTargetId !== bot.userId && candidateIds.includes(aiTargetId)
+          ? aiTargetId
+          : this.chooseBotVote(bot.userId, candidateIds, eligible, marks);
+        if (!botTargetId) continue;
+        await votesRepository.save(votesRepository.create({ roundId: round.id, ballotNumber, voterUserId: bot.userId, targetUserId: botTargetId }));
         botVotes.push(bot.userId);
       }
       cast = await votesRepository.find({ where: { roundId: round.id, ballotNumber } });
       activeVotes = cast.filter((vote) => eligibleIds.has(vote.voterUserId));
-      const counts: Record<string, number> = Object.fromEntries(eligible.map((player) => [player.userId, 0]));
+      const counts: Record<string, number> = Object.fromEntries(candidateIds.map((id) => [id, 0]));
       for (const vote of activeVotes) {
         if (counts[vote.targetUserId] !== undefined) counts[vote.targetUserId] += 1;
       }
@@ -288,13 +323,15 @@ export class RoundsService {
         return { votesSubmitted: activeVotes.length, requiredVotes: eligible.length, phase: round.phase, ballotNumber };
       }
 
-      const decision = this.resolveAccusation(
-        candidateIds, counts, round.lockedAccusedUserIds || [], room.spyCount, ballotNumber,
-      );
-      if (decision.status === 'runoff') {
+      const ranked = candidateIds
+        .filter((id) => (counts[id] || 0) > 0)
+        .sort((left, right) => (counts[right] || 0) - (counts[left] || 0));
+      const topCount = ranked.length ? counts[ranked[0]] : 0;
+      const leaders = ranked.filter((id) => counts[id] === topCount);
+      if (leaders.length > 1 && !round.isRunoff) {
         round.ballotNumber = ballotNumber + 1;
-        round.lockedAccusedUserIds = decision.locked;
-        round.runoffCandidateIds = decision.candidates;
+        round.isRunoff = true;
+        round.runoffCandidateIds = leaders;
         await manager.save(GameRoundEntity, round);
         return {
           votesSubmitted: 0,
@@ -302,11 +339,44 @@ export class RoundsService {
           phase: round.phase,
           ballotNumber: round.ballotNumber,
           runoffStarted: true,
-          ballotCandidateIds: decision.candidates,
+          ballotCandidateIds: leaders,
+          isRunoff: true,
+          accusationNumber: round.accusationNumber,
+          accusationCount: room.spyCount,
         };
       }
 
-      const accused = decision.accused;
+      const accused = [...accusedIds];
+      let tieAfterRunoff = Boolean(round.hadRunoffTie);
+      if (leaders.length === 1) accused.push(leaders[0]);
+      else if (round.isRunoff) {
+        tieAfterRunoff = true;
+        round.hadRunoffTie = true;
+      }
+      round.accusationNumber = (round.accusationNumber || 1) + 1;
+      round.isRunoff = false;
+      const accusationComplete = round.accusationNumber > room.spyCount;
+      if (!accusationComplete) {
+        round.lockedAccusedUserIds = accused;
+        round.runoffCandidateIds = active
+          .map((player) => player.userId)
+          .filter((id) => !accused.includes(id));
+        round.ballotNumber = ballotNumber + 1;
+        await manager.save(GameRoundEntity, round);
+        return {
+          votesSubmitted: 0,
+          requiredVotes: eligible.length,
+          phase: round.phase,
+          ballotNumber: round.ballotNumber,
+          accusationNumber: round.accusationNumber,
+          accusationCount: room.spyCount,
+          accusedUserId: leaders.length === 1 ? leaders[0] : null,
+          nextAccusation: true,
+          isRunoff: false,
+          ballotCandidateIds: round.runoffCandidateIds,
+        };
+      }
+
       const caught = round.spyUserIds.filter((id) => accused.includes(id));
       const allBallots = await votesRepository.find({
         where: { roundId: round.id },
@@ -314,7 +384,7 @@ export class RoundsService {
       });
       const correctVoterIds = new Set(
         allBallots
-          .filter((vote) => eligibleIds.has(vote.voterUserId) && round.spyUserIds.includes(vote.voterUserId) === false && round.spyUserIds.includes(vote.targetUserId))
+          .filter((vote) => !round.spyUserIds.includes(vote.voterUserId) && round.spyUserIds.includes(vote.targetUserId))
           .map((vote) => vote.voterUserId),
       );
       const allMembers = await manager.find(RoomPlayerEntity, { where: { roomId: room.id } });
@@ -338,7 +408,7 @@ export class RoundsService {
         secret: round.secretWord,
         categoryId: round.categoryId,
         spyGuessedWord: false,
-        tieAfterRunoff: decision.tieAfterRunoff,
+        tieAfterRunoff,
         accused,
         votes: allBallots.map((vote) => ({
           voterId: vote.voterUserId,
@@ -355,10 +425,18 @@ export class RoundsService {
         requiredVotes: eligible.length,
         phase: round.phase,
         ballotNumber,
-        tieAfterRunoff: decision.tieAfterRunoff,
+        tieAfterRunoff,
       };
     });
     this.events.publish(code.toUpperCase());
+    if (response.phase === 'result') {
+      const room = await this.getRoom(code);
+      const members = await this.players.find({ where: { roomId: room.id, isBot: false } });
+      void this.notifications.notifyUsers(
+        members.map((member) => member.userId),
+        { title: 'Round complete', body: 'The result of your Hush round is ready.', url: `/room/${room.code}`, tag: `hush-${room.code}-result` },
+      );
+    }
     return response;
   }
 
@@ -456,28 +534,91 @@ export class RoundsService {
     return result;
   }
 
-  private resolveAccusation(candidateIds: string[], counts: Record<string, number>, locked: string[], spyCount: number, ballotNumber: number): AccusationDecision {
-    const slots = Math.max(0, spyCount - locked.length);
-    if (!slots) return { status: 'finish', accused: locked, tieAfterRunoff: false };
-    const ranked = candidateIds
-      .filter((id) => (counts[id] || 0) > 0)
-      .sort((left, right) => (counts[right] || 0) - (counts[left] || 0));
-    if (ranked.length <= slots) {
-      return { status: 'finish', accused: [...locked, ...ranked], tieAfterRunoff: false };
-    }
-    const cutoff = counts[ranked[slots - 1]] || 0;
-    const above = ranked.filter((id) => counts[id] > cutoff);
-    const tied = ranked.filter((id) => counts[id] === cutoff);
-    const remainingSlots = slots - above.length;
-    if (tied.length > remainingSlots) {
-      if (ballotNumber === 1) return { status: 'runoff', locked: [...locked, ...above], candidates: tied };
-      return { status: 'finish', accused: [...locked, ...above], tieAfterRunoff: true };
-    }
-    return { status: 'finish', accused: [...locked, ...above, ...tied], tieAfterRunoff: false };
-  }
-
   private normalizeGuess(value: string) {
     return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  }
+
+  private async prepareBotVotes(code: string, userId: string, submittedTargetId: string) {
+    const choices = new Map<string, string>();
+    const room = await this.getRoom(code);
+    const round = await this.rounds.findOne({ where: { roomId: room.id, missionNumber: room.missionNumber } });
+    if (!round || round.phase !== 'voting') return choices;
+    const active = await this.players.find({ where: { roomId: room.id, online: true }, relations: { user: true } });
+    const eligible = active;
+    const humanEligible = eligible.filter((player) => !player.isBot);
+    const bots = eligible.filter((player) => player.isBot);
+    const candidateIds = round.runoffCandidateIds?.length
+      ? round.runoffCandidateIds
+      : eligible.map((player) => player.userId);
+    if (!bots.length || !humanEligible.some((player) => player.userId === userId) || !candidateIds.includes(submittedTargetId)) return choices;
+
+    const ballotNumber = round.ballotNumber || 1;
+    const currentVotes = await this.votes.find({ where: { roundId: round.id, ballotNumber } });
+    if (currentVotes.some((vote) => vote.voterUserId === userId)) return choices;
+    const humanIds = new Set(humanEligible.map((player) => player.userId));
+    const votesAlreadyCast = currentVotes.filter((vote) => humanIds.has(vote.voterUserId));
+    if (votesAlreadyCast.length !== humanEligible.length - 1) return choices;
+
+    const eligibleById = new Map(eligible.map((player) => [player.userId, player]));
+    const activeCandidates = candidateIds
+      .map((id) => eligibleById.get(id))
+      .filter((player): player is RoomPlayerEntity => Boolean(player));
+    const marks = await this.dataSource.getRepository(SuspectMarkEntity).find({ where: { roomId: room.id, roundId: round.id } });
+    const suspicionCounts = new Map<string, number>();
+    for (const mark of marks) suspicionCounts.set(mark.targetUserId, (suspicionCounts.get(mark.targetUserId) || 0) + 1);
+    const publicSuspicion = [...suspicionCounts.entries()]
+      .map(([id, count]) => ({ name: eligibleById.get(id)?.user.fullName || 'Player', marks: count }));
+    const chat = await this.dataSource.getRepository(ChatMessageEntity).find({
+      where: { roomId: room.id },
+      relations: { sender: true, taggedUser: true },
+      order: { createdAt: 'DESC' },
+      take: 30,
+    });
+    const publicChat = chat.reverse().map((message) => {
+      const recipient = message.taggedUser ? ` to @${message.taggedUser.fullName}` : '';
+      return `${message.sender.fullName}${recipient}: ${message.text}`;
+    });
+
+    const suggestions = await Promise.all(bots.map(async (bot) => {
+      const aiTargetId = await this.botReplies.chooseVote({
+        botId: bot.userId,
+        botName: bot.user.fullName,
+        isSpy: round.spyUserIds.includes(bot.userId),
+        secretWord: round.spyUserIds.includes(bot.userId) ? undefined : round.secretWord,
+        category: names[round.categoryId] || round.categoryId,
+        candidates: activeCandidates.map((player) => ({ id: player.userId, name: player.user.fullName })),
+        publicChat,
+        publicSuspicion,
+      });
+      const targetId = aiTargetId || this.chooseBotVoteFromChat(bot.userId, activeCandidates, marks, publicChat);
+      return targetId ? [`${round.id}:${ballotNumber}:${bot.userId}`, targetId] as const : null;
+    }));
+    for (const suggestion of suggestions) {
+      if (suggestion) choices.set(suggestion[0], suggestion[1]);
+    }
+    return choices;
+  }
+
+  private chooseBotVoteFromChat(botUserId: string, candidates: RoomPlayerEntity[], marks: SuspectMarkEntity[], publicChat: string[]) {
+    const available = candidates.filter((player) => player.userId !== botUserId);
+    if (!available.length) return null;
+    const suspicionCounts = new Map<string, number>();
+    for (const mark of marks) {
+      suspicionCounts.set(mark.targetUserId, (suspicionCounts.get(mark.targetUserId) || 0) + 1);
+    }
+    const suspicionLanguage = /spy|suspect|suspicious|lying|lie|guilty|trust|vote for|does not know|doesn't know/i;
+    const weights = available.map((player) => {
+      const name = player.user.fullName.toLowerCase();
+      const chatClues = publicChat.filter((line) => line.toLowerCase().includes(name) && suspicionLanguage.test(line)).length;
+      return 1 + (suspicionCounts.get(player.userId) || 0) * 4 + chatClues * 3;
+    });
+    const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+    let selected = randomInt(totalWeight);
+    for (let index = 0; index < available.length; index++) {
+      selected -= weights[index];
+      if (selected < 0) return available[index].userId;
+    }
+    return available[available.length - 1].userId;
   }
 
   private chooseBotVote(botUserId: string, candidateIds: string[], eligible: RoomPlayerEntity[], marks: SuspectMarkEntity[]) {

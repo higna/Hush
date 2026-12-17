@@ -37,12 +37,17 @@ export class GroqService {
     return this.keys.length > 0;
   }
 
-  async complete(messages: GroqMessage[]): Promise<string> {
+  async complete(
+    messages: GroqMessage[],
+    options: { timeoutMs?: number; maxAttempts?: number; firstModelOnly?: boolean } = {},
+  ): Promise<string> {
     if (!this.available) throw new Error('Groq is not configured.');
 
     let lastError: unknown;
-    for (const model of this.models) {
-      for (let attempt = 0; attempt < this.keys.length; attempt += 1) {
+    const models = options.firstModelOnly ? this.models.slice(0, 1) : this.models;
+    for (const model of models) {
+      const attempts = Math.min(this.keys.length, options.maxAttempts ?? this.keys.length);
+      for (let attempt = 0; attempt < attempts; attempt += 1) {
         const key = this.keys[this.keyIndex % this.keys.length];
         this.keyIndex = (this.keyIndex + 1) % this.keys.length;
         try {
@@ -53,7 +58,7 @@ export class GroqService {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({ model, messages, temperature: 0.75, max_tokens: 160 }),
-            signal: AbortSignal.timeout(20000),
+            signal: AbortSignal.timeout(options.timeoutMs ?? 20000),
           });
           const data = await response.json() as {
             choices?: { message?: { content?: unknown } }[];

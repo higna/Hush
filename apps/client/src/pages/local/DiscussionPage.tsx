@@ -14,6 +14,7 @@ import {
   saveSession,
   type Session,
 } from "../../lib/api";
+import { offlineBotReply } from "../../game/offline-bot-reply";
 export function DiscussionPage() {
   const loaded = readGame();
   const [message, setMessage] = useState("");
@@ -78,6 +79,19 @@ export function DiscussionPage() {
     setBotReplyStatus("");
     if (!taggedBot) return;
 
+    const isBotSpy = game.spyIds.includes(taggedBot.id);
+    const localReply = () => offlineBotReply({
+      isSpy: isBotSpy,
+      message: cleanMessage,
+      context: game.messages.slice(-10).map((item) => `${item.from}${item.to ? ` to @${item.to}` : ""}: ${item.text}`),
+    });
+    if (!navigator.onLine) {
+      game.messages.push({ from: taggedBot.name, to: senderName, text: localReply() });
+      writeGame(game);
+      setBotReplyStatus("Hush Bot used an offline reply. The local game continues without internet.");
+      return;
+    }
+
     setBotReplyLoading(true);
     try {
       let session = getSession();
@@ -89,6 +103,7 @@ export function DiscussionPage() {
             "X-Requested-With": "XmlHttpRequest",
           },
           credentials: "include",
+          signal: AbortSignal.timeout(6000),
           body: JSON.stringify({ displayName: senderName }),
         });
         const body = await response.json();
@@ -100,13 +115,14 @@ export function DiscussionPage() {
       const response = await apiFetch("bot/reply", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(6500),
         body: JSON.stringify({
           botName: taggedBot.name,
           playerName: senderName,
           message: cleanMessage,
           context: game.messages.slice(-10).map((item) => `${item.from}${item.to ? ` to @${item.to}` : ""}: ${item.text}`),
-          isSpy: game.spyIds.includes(taggedBot.id),
-          secretWord: game.spyIds.includes(taggedBot.id) ? undefined : game.word,
+          isSpy: isBotSpy,
+          secretWord: isBotSpy ? undefined : game.word,
           category: category.name,
         }),
       }, session.accessToken);
@@ -118,12 +134,10 @@ export function DiscussionPage() {
       game.messages.push({
         from: taggedBot.name,
         to: senderName,
-        text: game.spyIds.includes(taggedBot.id)
-          ? "I’m still listening to everyone’s clues. What makes you think I’m suspicious?"
-          : "That’s interesting. I’m comparing it with what everyone else has said—what stood out to you?",
+        text: localReply(),
       });
       writeGame(game);
-      setBotReplyStatus("Hush Bot used a fallback reply because the AI service was unavailable.");
+      setBotReplyStatus("Hush Bot used a built-in reply because the AI service was unavailable.");
     } finally {
       setBotReplyLoading(false);
     }

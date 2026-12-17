@@ -22,6 +22,9 @@ export function LocalPage() {
         Use one shared phone, or let everyone follow the game on their own phone
         over the same Wi-Fi.
       </p>
+      <div className="alert mt-4 border border-success/20 bg-success/5 text-xs leading-relaxed">
+        <span><strong>Offline play:</strong> Share one phone works without internet after Hush has loaded once on this device. Local Wi-Fi play needs the host device and its game server on the same network.</span>
+      </div>
       <div className="mt-6 grid gap-3">
         <Link
           className="card border border-base-content/10 bg-base-200 transition hover:border-primary/40"
