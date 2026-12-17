@@ -22,6 +22,9 @@ Copy `.env.example` to `.env` for local work. Do not commit `.env`. Keep databas
 | `JWT_ACCESS_SECRET` | API | Long random secret for access tokens |
 | `JWT_REFRESH_SECRET` | API | Separate long random secret for refresh-token hashing |
 | `KEEP_ALIVE_ENABLED` | API | Initial scheduled-ping setting; a saved superadmin setting takes precedence after startup |
+| `GROQ_API_KEYS` | API | Optional comma-separated Groq API keys for conversational bot replies; keys rotate when a request fails |
+| `GROQ_API_KEY` | API | Optional single-key fallback when `GROQ_API_KEYS` is not set |
+| `GROQ_MODELS` | API | Optional comma-separated Groq models to try; defaults to `llama-3.3-70b-versatile` |
 
 For Google sign-in, configure `CLIENT_ORIGIN` and `GOOGLE_REDIRECT_URI` to the deployed browser origin. Add that origin as an Authorized JavaScript origin and `GOOGLE_REDIRECT_URI` as an Authorized redirect URI in Google Cloud. Set `VITE_GOOGLE_CALLBACK_URL` to the full API URL ending in `/api/auth/google`. The client ID must match in `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`.
 
@@ -48,6 +51,8 @@ The default local URLs are:
 Compose waits for PostgreSQL, starts the API, applies pending migrations, and then starts the client after the API readiness check passes. PostgreSQL data lives in the `hush_postgres_data` volume. The database port is bound to localhost. The client and API ports can be changed with `CLIENT_HOST_PORT` and `SERVER_HOST_PORT`.
 
 The Vite API origin, Google callback endpoint, and Google client ID are baked into the client image at build time. Set `VITE_API_URL`, the full `VITE_GOOGLE_CALLBACK_URL` ending in `/api/auth/google`, and `VITE_GOOGLE_CLIENT_ID` before `docker compose up --build`. Rebuild the client after changing any of them. Set `GOOGLE_REDIRECT_URI` to the browser origin used by the client.
+
+To enable AI-generated Hush Bot replies, add one or more Groq keys to the API's `.env` as `GROQ_API_KEYS=key-one,key-two`. The server rotates across configured keys when requests fail. `GROQ_API_KEY` remains available for a single key, and `GROQ_MODELS` can list fallback models. Without a Groq key, tagged bots still reply with a short built-in fallback. Keep Groq keys on the API service; never add them to client `VITE_` variables.
 
 Useful operations:
 
@@ -98,6 +103,8 @@ Use Render PostgreSQL or another reachable PostgreSQL provider. Add these enviro
 | `JWT_ACCESS_SECRET` | Strong random secret |
 | `JWT_REFRESH_SECRET` | Different strong random secret |
 | `KEEP_ALIVE_ENABLED` | `true` to start scheduled pings enabled |
+| `GROQ_API_KEYS` | Optional comma-separated Groq API keys for AI bot replies |
+| `GROQ_MODELS` | Optional comma-separated models; defaults to `llama-3.3-70b-versatile` |
 
 Render supplies `PORT`; the API listens on that value. Keep one API instance while migrations run. For multi-instance deployments, run migrations once as a deployment step and set `DB_MIGRATIONS_RUN=false` on the API instances. Do not expose PostgreSQL publicly unless the provider requires it.
 

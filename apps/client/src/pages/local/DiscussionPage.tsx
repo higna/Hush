@@ -7,9 +7,18 @@ import {
   readGame,
   writeGame,
 } from "../../game/local-game";
+import {
+  apiBaseUrl,
+  apiFetch,
+  getSession,
+  saveSession,
+  type Session,
+} from "../../lib/api";
 export function DiscussionPage() {
   const loaded = readGame();
   const [message, setMessage] = useState("");
+  const [botReplyLoading, setBotReplyLoading] = useState(false);
+  const [botReplyStatus, setBotReplyStatus] = useState("");
   const [wordGuess, setWordGuess] = useState("");
   const [guessFeedback, setGuessFeedback] = useState("");
   const [from, setFrom] = useState("");
@@ -53,16 +62,71 @@ export function DiscussionPage() {
       : [...game.suspects, id];
     writeGame(game);
   }
-  function send(event: FormEvent) {
+  async function send(event: FormEvent) {
     event.preventDefault();
-    if (!message.trim()) return;
+    if (!message.trim() || botReplyLoading) return;
+    const senderName = from || game.players.find((player) => !player.isBot)?.name || game.players[0].name;
+    const cleanMessage = message.trim();
+    const taggedBot = game.players.find((player) => player.isBot && player.name === to);
     game.messages.push({
-      from: from || game.players.find((player) => !player.isBot)?.name || game.players[0].name,
+      from: senderName,
       to: to || undefined,
-      text: message.trim(),
+      text: cleanMessage,
     });
     writeGame(game);
     setMessage("");
+    setBotReplyStatus("");
+    if (!taggedBot) return;
+
+    setBotReplyLoading(true);
+    try {
+      let session = getSession();
+      if (!session) {
+        const response = await fetch(`${apiBaseUrl}/api/auth/local`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Requested-With": "XmlHttpRequest",
+          },
+          credentials: "include",
+          body: JSON.stringify({ displayName: senderName }),
+        });
+        const body = await response.json();
+        if (!response.ok) throw new Error(body.message || "Could not start a local Hush session.");
+        session = body as Session;
+        saveSession(session);
+      }
+
+      const response = await apiFetch("bot/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          botName: taggedBot.name,
+          playerName: senderName,
+          message: cleanMessage,
+          context: game.messages.slice(-10).map((item) => `${item.from}${item.to ? ` to @${item.to}` : ""}: ${item.text}`),
+          isSpy: game.spyIds.includes(taggedBot.id),
+          secretWord: game.spyIds.includes(taggedBot.id) ? undefined : game.word,
+          category: category.name,
+        }),
+      }, session.accessToken);
+      const body = await response.json() as { text?: string; message?: string };
+      if (!response.ok || !body.text) throw new Error(body.message || "Hush Bot could not reply.");
+      game.messages.push({ from: taggedBot.name, to: senderName, text: body.text });
+      writeGame(game);
+    } catch {
+      game.messages.push({
+        from: taggedBot.name,
+        to: senderName,
+        text: game.spyIds.includes(taggedBot.id)
+          ? "I’m still listening to everyone’s clues. What makes you think I’m suspicious?"
+          : "That’s interesting. I’m comparing it with what everyone else has said—what stood out to you?",
+      });
+      writeGame(game);
+      setBotReplyStatus("Hush Bot used a fallback reply because the AI service was unavailable.");
+    } finally {
+      setBotReplyLoading(false);
+    }
   }
   function submitWordGuess(event: FormEvent) {
     event.preventDefault();
@@ -209,6 +273,8 @@ export function DiscussionPage() {
               ))
             )}
           </div>
+          {botReplyLoading && <p className="text-xs text-base-content/60">Hush Bot is thinking…</p>}
+          {botReplyStatus && <p className="text-xs text-base-content/60">{botReplyStatus}</p>}
           <form
             className="flex flex-wrap gap-2 border-t border-base-content/10 pt-3"
             onSubmit={send}
@@ -217,6 +283,7 @@ export function DiscussionPage() {
               className="select select-bordered select-sm flex-1"
               aria-label="Your name"
               value={from}
+              disabled={botReplyLoading}
               onChange={(e) => setFrom(e.target.value)}
             >
               <option value="">As player</option>
@@ -228,6 +295,7 @@ export function DiscussionPage() {
               className="select select-bordered select-sm flex-1"
               aria-label="Tag a player"
               value={to}
+              disabled={botReplyLoading}
               onChange={(e) => setTo(e.target.value)}
             >
               <option value="">Tag player</option>
@@ -239,12 +307,14 @@ export function DiscussionPage() {
               <input
                 className="input input-bordered join-item min-w-0 flex-1"
                 value={message}
+                disabled={botReplyLoading}
                 onChange={(e) => setMessage(e.target.value)}
                 placeholder="Ask a question…"
               />
               <button
                 className="btn btn-primary join-item"
                 aria-label="Send message"
+                disabled={botReplyLoading}
               >
                 ↗
               </button>

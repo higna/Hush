@@ -7,5 +7,14 @@ import { ChatMessageEntity } from './chat-message.entity.js';
 import { ChatController } from './chat.controller.js';
 import { ChatService } from './chat.service.js';
 import { RoomsModule } from '../rooms/rooms.module.js';
-@Module({ imports: [TypeOrmModule.forFeature([ChatMessageEntity, RoomEntity, RoomPlayerEntity]), AuthModule, RoomsModule], controllers: [ChatController], providers: [ChatService] })
+import { GameRoundEntity } from '../rounds/game-round.entity.js';
+import { BotReplyController } from './bot-reply.controller.js';
+import { BotReplyService } from './bot-reply.service.js';
+import { GroqService } from './groq.service.js';
+
+@Module({
+  imports: [TypeOrmModule.forFeature([ChatMessageEntity, RoomEntity, RoomPlayerEntity, GameRoundEntity]), AuthModule, RoomsModule],
+  controllers: [ChatController, BotReplyController],
+  providers: [ChatService, BotReplyService, GroqService],
+})
 export class ChatModule {}
