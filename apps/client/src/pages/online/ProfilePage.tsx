@@ -62,7 +62,10 @@ export function ProfilePage() {
     try {
       const response = await apiFetch("auth/profile", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Requested-With": "XmlHttpRequest",
+        },
         body: JSON.stringify({ displayName: name }),
       });
       const body = await response.json() as ProfileResponse & { message?: string };
