@@ -2,7 +2,11 @@ import { useState } from "react";
 import { ArrowRight, Eye, EyeOff, ShieldAlert } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { categories } from "../../data/categories";
-import { readGame, writeGame } from "../../game/local-game";
+import {
+  DEFAULT_DISCUSSION_DURATION_SECONDS,
+  readGame,
+  writeGame,
+} from "../../game/local-game";
 export function RevealPage() {
   const loaded = readGame();
   const navigate = useNavigate();
@@ -20,7 +24,9 @@ export function RevealPage() {
       navigate("/local/reveal");
     } else {
       game.discussionEndsAt =
-        Date.now() + (game.discussionDurationSeconds || 60) * 1000;
+        Date.now() +
+        (game.discussionDurationSeconds || DEFAULT_DISCUSSION_DURATION_SECONDS) *
+          1000;
       writeGame(game);
       navigate("/local/discussion");
     }

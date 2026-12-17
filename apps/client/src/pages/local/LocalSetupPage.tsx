@@ -2,7 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ArrowLeft, ArrowRight, Minus, Plus, Users, X } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import { categories } from "../../data/categories";
-import { readGame, startLocalGame } from "../../game/local-game";
+import {
+  DEFAULT_DISCUSSION_DURATION_SECONDS,
+  readGame,
+  startLocalGame,
+} from "../../game/local-game";
 import { readSavedLocalNames, saveLocalNames } from "../../game/local-roster";
 
 export function LocalSetupPage() {
@@ -26,7 +30,12 @@ export function LocalSetupPage() {
   const [editingDiscussionTime, setEditingDiscussionTime] = useState(false);
   const [discussionTimeDraft, setDiscussionTimeDraft] = useState("");
   const [discussionDurationSeconds, setDiscussionDurationSeconds] = useState(
-    () => readGame()?.discussionDurationSeconds || 60,
+    () => {
+      const previousDuration = readGame()?.discussionDurationSeconds;
+      return !previousDuration || previousDuration === 60
+        ? DEFAULT_DISCUSSION_DURATION_SECONDS
+        : previousDuration;
+    },
   );
   const maxSpyCount = Math.max(1, Math.floor(players.length / 2));
   useEffect(() => {

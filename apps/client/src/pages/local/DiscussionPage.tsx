@@ -2,20 +2,29 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, MessageCircle, ShieldAlert } from "lucide-react";
 import { Link, Navigate, useNavigate } from "react-router";
 import { categories } from "../../data/categories";
-import { readGame, writeGame } from "../../game/local-game";
+import {
+  DEFAULT_DISCUSSION_DURATION_SECONDS,
+  readGame,
+  writeGame,
+} from "../../game/local-game";
 export function DiscussionPage() {
   const loaded = readGame();
   const [message, setMessage] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [secondsLeft, setSecondsLeft] = useState(60);
+  const [secondsLeft, setSecondsLeft] = useState(
+    DEFAULT_DISCUSSION_DURATION_SECONDS,
+  );
   const navigate = useNavigate();
   const timerEnded = useRef(false);
   useEffect(() => {
     if (!loaded) return;
     let deadline = loaded.discussionEndsAt;
     if (!deadline) {
-      deadline = Date.now() + (loaded.discussionDurationSeconds || 60) * 1000;
+      deadline =
+        Date.now() +
+        (loaded.discussionDurationSeconds || DEFAULT_DISCUSSION_DURATION_SECONDS) *
+          1000;
       loaded.discussionEndsAt = deadline;
       writeGame(loaded);
     }
