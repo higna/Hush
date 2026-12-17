@@ -8,6 +8,22 @@ export function ResultPage() {
   const caughtAll = game.spyIds.every((id) => game.result!.caught.includes(id));
   const spiesWonByGuess = Boolean(game.result.spyGuessedWord);
   const category = categories.find((c) => c.id === game.categoryId)!;
+  const votes = game.result.votes ?? (game.voteHistory || []).flatMap((ballot, index) =>
+    Object.entries(ballot).map(([voterId, targetId]) => ({ voterId, targetId, ballotNumber: index + 1 })),
+  );
+  const correctVoterIds = new Set(
+    votes
+      .filter((vote) => !game.spyIds.includes(vote.voterId) && game.spyIds.includes(vote.targetId))
+      .map((vote) => vote.voterId),
+  );
+  const pointsAwarded = game.result.pointsAwarded ?? Object.fromEntries(
+    game.players.map((player) => [
+      player.id,
+      game.spyIds.includes(player.id)
+        ? (spiesWonByGuess || !game.result!.caught.includes(player.id) ? 2 : 0)
+        : correctVoterIds.has(player.id) ? 1 : 0,
+    ]),
+  );
   return (
     <section className="animate-page-enter flex-1 py-8 text-center">
       <span className="mx-auto mb-4 grid size-16 place-items-center rounded-3xl bg-primary/15 text-primary">
@@ -53,21 +69,50 @@ export function ResultPage() {
                 </span>
               </div>
             ))}
+          {votes.length > 0 && (
+            <>
+              <div className="mt-3 border-t border-base-content/10 pt-3 text-[10px] font-extrabold tracking-widest">
+                VOTE RECORD
+              </div>
+              <div className="grid gap-2">
+                {votes.map((vote) => {
+                  const voter = game.players.find((player) => player.id === vote.voterId);
+                  const target = game.players.find((player) => player.id === vote.targetId);
+                  const correct = !game.spyIds.includes(vote.voterId) && game.spyIds.includes(vote.targetId);
+                  return (
+                    <div className="flex items-center justify-between gap-3 rounded-box bg-base-100 px-3 py-2 text-xs" key={`${vote.ballotNumber}-${vote.voterId}`}>
+                      <span>
+                        <span className="text-base-content/55">Ballot {vote.ballotNumber} · </span>
+                        <strong>{voter?.name || "Player"}</strong>
+                        {voter?.isBot && <span className="badge badge-secondary badge-xs ml-1">BOT</span>}
+                        <span className="text-base-content/60"> voted for </span>
+                        <strong>{target?.name || "Unknown player"}</strong>
+                      </span>
+                      {correct && <span className="badge badge-success badge-outline badge-sm">Correct spy</span>}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
           <div className="mt-3 border-t border-base-content/10 pt-3 text-[10px] font-extrabold tracking-widest">
-            SCOREBOARD
+            SCOREBOARD · TOTAL POINTS
           </div>
           {[...game.players]
             .sort((a, b) => b.score - a.score)
             .map((p, i) => (
               <div
                 key={p.id}
-                className="flex justify-between py-1 text-xs text-base-content/75"
+                className="flex items-center justify-between gap-3 py-1 text-xs text-base-content/75"
               >
                 <span>
                   {i + 1}. {p.name}
                   {p.isBot && <span className="badge badge-secondary badge-xs ml-2">BOT</span>}
                 </span>
-                <strong className="text-primary">{p.score} pts</strong>
+                <span className="shrink-0 text-right">
+                  <span className="block text-[10px] text-base-content/55">+{pointsAwarded[p.id] || 0} this round</span>
+                  <strong className="text-primary">{p.score} pts</strong>
+                </span>
               </div>
             ))}
         </div>

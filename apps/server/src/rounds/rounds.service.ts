@@ -183,18 +183,19 @@ export class RoundsService {
         round.phase = 'result';
         room.phase = 'result';
         room.discussionEndsAt = null;
+        const members = await manager.find(RoomPlayerEntity, { where: { roomId: room.id } });
+        const pointsAwarded: Record<string, number> = {};
+        for (const player of members) {
+          const points = round.spyUserIds.includes(player.userId) ? 2 : 0;
+          pointsAwarded[player.userId] = points;
+          if (points) player.score += points;
+          await manager.save(RoomPlayerEntity, player);
+        }
         round.result = {
           caught: [], counts: {}, spies: round.spyUserIds, secret: round.secretWord,
           categoryId: round.categoryId, spyGuessedWord: true, guessedBy: userId,
-          tieAfterRunoff: false, accused: [],
+          tieAfterRunoff: false, accused: [], votes: [], pointsAwarded,
         };
-        const members = await manager.find(RoomPlayerEntity, { where: { roomId: room.id } });
-        for (const player of members) {
-          if (round.spyUserIds.includes(player.userId)) {
-            player.score += 2;
-            await manager.save(RoomPlayerEntity, player);
-          }
-        }
       }
       await manager.save(GameRoundEntity, round);
       await manager.save(RoomEntity, room);
@@ -305,19 +306,26 @@ export class RoundsService {
 
       const accused = decision.accused;
       const caught = round.spyUserIds.filter((id) => accused.includes(id));
-      const allBallots = await votesRepository.find({ where: { roundId: round.id } });
+      const allBallots = await votesRepository.find({
+        where: { roundId: round.id },
+        order: { ballotNumber: 'ASC', createdAt: 'ASC' },
+      });
       const correctVoterIds = new Set(
         allBallots
           .filter((vote) => eligibleIds.has(vote.voterUserId) && round.spyUserIds.includes(vote.voterUserId) === false && round.spyUserIds.includes(vote.targetUserId))
           .map((vote) => vote.voterUserId),
       );
       const allMembers = await manager.find(RoomPlayerEntity, { where: { roomId: room.id } });
+      const pointsAwarded: Record<string, number> = {};
       for (const player of allMembers) {
+        let points = 0;
         if (round.spyUserIds.includes(player.userId)) {
-          if (!caught.includes(player.userId)) player.score += 2;
+          if (!caught.includes(player.userId)) points = 2;
         } else if (correctVoterIds.has(player.userId)) {
-          player.score += 1;
+          points = 1;
         }
+        pointsAwarded[player.userId] = points;
+        player.score += points;
         await manager.save(RoomPlayerEntity, player);
       }
       round.phase = 'result';
@@ -330,6 +338,12 @@ export class RoundsService {
         spyGuessedWord: false,
         tieAfterRunoff: decision.tieAfterRunoff,
         accused,
+        votes: allBallots.map((vote) => ({
+          voterId: vote.voterUserId,
+          targetId: vote.targetUserId,
+          ballotNumber: vote.ballotNumber,
+        })),
+        pointsAwarded,
       };
       room.phase = 'result';
       await manager.save(GameRoundEntity, round);
@@ -355,8 +369,29 @@ export class RoundsService {
     const result = round.result as {
       caught: string[]; counts: Record<string, number>; spies: string[]; secret: string; categoryId: string;
       spyGuessedWord?: boolean; guessedBy?: string; tieAfterRunoff?: boolean; accused?: string[];
+      votes?: Array<{ voterId: string; targetId: string; ballotNumber: number }>;
+      pointsAwarded?: Record<string, number>;
     };
     const members = await this.players.find({ where: { roomId: room.id }, relations: { user: true }, order: { score: 'DESC' } });
+    const votes = result.votes ?? (await this.votes.find({
+      where: { roundId: round.id },
+      order: { ballotNumber: 'ASC', createdAt: 'ASC' },
+    })).map((vote) => ({
+      voterId: vote.voterUserId,
+      targetId: vote.targetUserId,
+      ballotNumber: vote.ballotNumber,
+    }));
+    const correctVoterIds = new Set(
+      votes
+        .filter((vote) => !result.spies.includes(vote.voterId) && result.spies.includes(vote.targetId))
+        .map((vote) => vote.voterId),
+    );
+    const pointsAwarded = result.pointsAwarded ?? Object.fromEntries(members.map((player) => [
+      player.userId,
+      result.spies.includes(player.userId)
+        ? (result.spyGuessedWord || !result.caught.includes(player.userId) ? 2 : 0)
+        : correctVoterIds.has(player.userId) ? 1 : 0,
+    ]));
     return {
       phase: 'result',
       secret: result.secret,
@@ -364,6 +399,8 @@ export class RoundsService {
       spies: members.filter((player) => result.spies.includes(player.userId)).map((player) => ({ id: player.userId, name: player.user.fullName })),
       caught: result.caught,
       counts: result.counts,
+      votes,
+      pointsAwarded,
       players: members.map((player) => ({ id: player.userId, name: player.user.fullName, score: player.score, online: player.online, isBot: player.isBot })),
       spyGuessedWord: Boolean(result.spyGuessedWord),
       guessedBy: result.guessedBy || null,

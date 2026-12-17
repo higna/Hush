@@ -88,6 +88,8 @@ type Result = {
   caught: string[];
   players: Player[];
   counts: Record<string, number>;
+  votes?: Array<{ voterId: string; targetId: string; ballotNumber: number }>;
+  pointsAwarded?: Record<string, number>;
   spyGuessedWord?: boolean;
   tieAfterRunoff?: boolean;
   guessedBy?: string | null;
@@ -1398,16 +1400,47 @@ export function RoomPage() {
               </div>
             ))}
             <div className="divider my-1" />
+            {result.votes && result.votes.length > 0 && (
+              <>
+                <div className="text-[10px] font-extrabold tracking-widest">
+                  VOTE RECORD
+                </div>
+                <div className="grid gap-2">
+                  {result.votes.map((vote) => {
+                    const voter = result.players.find((player) => player.id === vote.voterId);
+                    const target = result.players.find((player) => player.id === vote.targetId);
+                    const correct = !result.spies.some((spy) => spy.id === vote.voterId)
+                      && result.spies.some((spy) => spy.id === vote.targetId);
+                    return (
+                      <div className="flex items-center justify-between gap-3 rounded-box bg-base-100 px-3 py-2 text-xs" key={`${vote.ballotNumber}-${vote.voterId}`}>
+                        <span>
+                          <span className="text-base-content/55">Ballot {vote.ballotNumber} · </span>
+                          <strong>{voter?.name || "Player"}</strong>
+                          {voter?.isBot && <span className="badge badge-secondary badge-xs ml-1">BOT</span>}
+                          <span className="text-base-content/60"> voted for </span>
+                          <strong>{target?.name || "Unknown player"}</strong>
+                        </span>
+                        {correct && <span className="badge badge-success badge-outline badge-sm">Correct spy</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="divider my-1" />
+              </>
+            )}
             <div className="text-[10px] font-extrabold tracking-widest">
-              SCOREBOARD
+              SCOREBOARD · TOTAL POINTS
             </div>
             {result.players.map((p, i) => (
-              <div className="flex justify-between text-xs" key={p.id}>
+              <div className="flex items-center justify-between gap-3 text-xs" key={p.id}>
                 <span>
                   {i + 1}. {p.name}
                   {p.isBot && <span className="badge badge-secondary badge-xs ml-2">BOT</span>}
                 </span>
-                <strong className="text-primary">{p.score} pts</strong>
+                <span className="shrink-0 text-right">
+                  <span className="block text-[10px] text-base-content/55">+{result.pointsAwarded?.[p.id] ?? 0} this round</span>
+                  <strong className="text-primary">{p.score} pts</strong>
+                </span>
               </div>
             ))}
             {host && (

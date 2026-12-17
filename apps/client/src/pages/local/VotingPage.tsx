@@ -54,16 +54,31 @@ export function VotingPage() {
         .filter(([voterId, targetId]) => !game.spyIds.includes(voterId) && game.spyIds.includes(targetId))
         .map(([voterId]) => voterId)),
     );
-    game.players = game.players.map((player) => ({
-      ...player,
-      score: player.score + (
-        game.spyIds.includes(player.id)
-          ? caught.includes(player.id) ? 0 : 2
-          : correctVoters.has(player.id) ? 1 : 0
-      ),
-    }));
+    const pointsAwarded: Record<string, number> = {};
+    game.players = game.players.map((player) => {
+      const points = game.spyIds.includes(player.id)
+        ? caught.includes(player.id) ? 0 : 2
+        : correctVoters.has(player.id) ? 1 : 0;
+      pointsAwarded[player.id] = points;
+      return { ...player, score: player.score + points };
+    });
+    const votes = ballots.flatMap((ballot, index) =>
+      Object.entries(ballot).map(([voterId, targetId]) => ({
+        voterId,
+        targetId,
+        ballotNumber: index + 1,
+      })),
+    );
     game.voteHistory = ballots;
-    game.result = { caught, counts, spyGuessedWord: false, tieAfterRunoff, ballotsPlayed: ballots.length };
+    game.result = {
+      caught,
+      counts,
+      spyGuessedWord: false,
+      tieAfterRunoff,
+      ballotsPlayed: ballots.length,
+      votes,
+      pointsAwarded,
+    };
     writeGame(game);
     navigate("/local/result");
   }

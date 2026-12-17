@@ -134,11 +134,13 @@ export function DiscussionPage() {
     game.spyGuessAttemptsUsed += 1;
     const normalize = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
     if (normalize(wordGuess) === normalize(game.word)) {
-      game.players = game.players.map((player) => ({
-        ...player,
-        score: player.score + (game.spyIds.includes(player.id) ? 2 : 0),
-      }));
-      game.result = { caught: [], counts: {}, spyGuessedWord: true, tieAfterRunoff: false, ballotsPlayed: 0 };
+      const pointsAwarded: Record<string, number> = {};
+      game.players = game.players.map((player) => {
+        const points = game.spyIds.includes(player.id) ? 2 : 0;
+        pointsAwarded[player.id] = points;
+        return { ...player, score: player.score + points };
+      });
+      game.result = { caught: [], counts: {}, spyGuessedWord: true, tieAfterRunoff: false, ballotsPlayed: 0, votes: [], pointsAwarded };
       writeGame(game);
       navigate("/local/result");
       return;

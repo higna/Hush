@@ -21,7 +21,15 @@ export type LocalGame = {
   currentVoterIndex: number;
   runoffCandidateIds: string[];
   lockedAccusedUserIds: string[];
-  result?: { caught: string[]; counts: Record<string, number>; spyGuessedWord?: boolean; tieAfterRunoff?: boolean; ballotsPlayed?: number };
+  result?: {
+    caught: string[];
+    counts: Record<string, number>;
+    spyGuessedWord?: boolean;
+    tieAfterRunoff?: boolean;
+    ballotsPlayed?: number;
+    votes?: Array<{ voterId: string; targetId: string; ballotNumber: number }>;
+    pointsAwarded?: Record<string, number>;
+  };
 }
 export const DEFAULT_DISCUSSION_DURATION_SECONDS = 300
 const KEY = 'hush_local_game'
