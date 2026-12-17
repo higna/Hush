@@ -48,6 +48,7 @@ services:
       dockerfile: ops/client/Dockerfile
       args:
         VITE_API_URL: ${VITE_API_URL:-http://localhost:5500}
+        VITE_GOOGLE_CALLBACK_URL: ${VITE_GOOGLE_CALLBACK_URL:-http://localhost:5500/api/auth/google}
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     restart: unless-stopped
     depends_on:

@@ -53,7 +53,12 @@ export class KeepAliveService implements OnApplicationBootstrap, OnApplicationSh
         await this.settings.save(saved)
       }
     } catch (error) {
-      this.logger.warn(`Could not load keep-alive setting; using environment default: ${this.errorMessage(error)}`)
+      const message = this.errorMessage(error)
+      if (/relation ["']?health_settings["']? does not exist/i.test(message)) {
+        this.logger.error(`health_settings is missing. Run npm run db:migrate or set DB_MIGRATIONS_RUN=true before starting the API. ${message}`)
+      } else {
+        this.logger.warn(`Could not load keep-alive setting; using environment default: ${message}`)
+      }
     }
     this.logger.log(`Keep-alive ${this.enabled ? 'enabled' : 'disabled'} (${INTERVAL_MINUTES}-minute interval) -> ${this.pingUrl}`)
     this.timer = setInterval(() => {

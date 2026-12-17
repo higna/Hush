@@ -15,6 +15,8 @@ const configuredGoogleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID || "";
 const GOOGLE_CLIENT_ID = configuredGoogleClientId.startsWith("your-")
   ? ""
   : configuredGoogleClientId;
+const GOOGLE_CALLBACK_URL =
+  import.meta.env.VITE_GOOGLE_CALLBACK_URL || `${apiBaseUrl}/api/auth/google`;
 
 export function OnlinePage() {
   const [session, setSession] = useState<Session | null>(getSession);
@@ -80,7 +82,7 @@ export function OnlinePage() {
             throw new Error(
               "Google sign-in state did not match. Please try again.",
             );
-          const result = await fetch(`${apiBaseUrl}/api/auth/google`, {
+          const result = await fetch(GOOGLE_CALLBACK_URL, {
             method: "POST",
             headers: {
               "Content-Type": "application/json",

@@ -28,11 +28,21 @@ export class AuthService implements OnApplicationBootstrap {
 
   onApplicationBootstrap() {
     if (this.config.get<string>('NODE_ENV') === 'production') {
-      for (const key of ['JWT_REFRESH_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET']) {
+      for (const key of ['JWT_REFRESH_SECRET', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'CLIENT_ORIGIN', 'GOOGLE_REDIRECT_URI']) {
         const value = this.config.get<string>(key)
         if (!value || this.isPlaceholder(value) || (key === 'JWT_REFRESH_SECRET' && value.length < 32)) {
           throw new Error(`${key} must be configured in production.`)
         }
+      }
+      const redirectUri = this.config.get<string>('GOOGLE_REDIRECT_URI')?.trim()
+      let isOrigin = false
+      try {
+        isOrigin = Boolean(redirectUri) && new URL(redirectUri!).origin === redirectUri
+      } catch {
+        isOrigin = false
+      }
+      if (!isOrigin || !isTrustedClientOrigin(redirectUri, this.config.get<string>('CLIENT_ORIGIN'))) {
+        throw new Error('GOOGLE_REDIRECT_URI must match an allowed client origin.')
       }
     }
   }
@@ -40,7 +50,7 @@ export class AuthService implements OnApplicationBootstrap {
   async signInWithGoogleCode(code: string, origin?: string): Promise<TokenPair> {
     const clientId = this.requiredConfig('GOOGLE_CLIENT_ID')
     const clientSecret = this.requiredConfig('GOOGLE_CLIENT_SECRET')
-    const redirectUri = this.assertClientOrigin(origin)
+    const redirectUri = this.assertGoogleRedirectUri(origin)
     let tokens: { id_token?: string }
     try {
       const response = await fetch('https://oauth2.googleapis.com/token', {
@@ -175,6 +185,15 @@ export class AuthService implements OnApplicationBootstrap {
       throw new UnauthorizedException('Client origin is not allowed.')
     }
     return origin
+  }
+
+  private assertGoogleRedirectUri(origin?: string) {
+    const clientOrigin = this.assertClientOrigin(origin)
+    const configuredRedirectUri = this.config.get<string>('GOOGLE_REDIRECT_URI')?.trim()
+    if (configuredRedirectUri && configuredRedirectUri !== clientOrigin) {
+      throw new UnauthorizedException('Google redirect URI does not match the client origin.')
+    }
+    return configuredRedirectUri || clientOrigin
   }
 
   private durationMs(value: string) {

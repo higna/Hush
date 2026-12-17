@@ -9,23 +9,25 @@ Copy `.env.example` to `.env` for local work. Do not commit `.env`. Keep databas
 | Variable | Where | Purpose |
 | --- | --- | --- |
 | `DATABASE_URL` | API | PostgreSQL connection string |
-| `DB_MIGRATIONS_RUN` | API | Apply TypeORM migrations during startup when `true` |
+| `DB_MIGRATIONS_RUN` | API | Apply TypeORM migrations before startup when `true`; use one API instance while they run |
 | `PORT` | API | Port supplied by the container platform; defaults to `5500` locally |
 | `BACKEND_URL` | API and client build | Public API origin, without `/api`; used by keep-alive and client URL construction |
 | `CLIENT_ORIGIN` | API | Exact browser origin allowed by CORS, for example `https://hush.example.com` |
 | `VITE_API_URL` | Client build | API origin embedded into the static client; do not append `/api` |
+| `VITE_GOOGLE_CALLBACK_URL` | Client build | Full Hush API endpoint that receives the popup authorization code; defaults to the API URL plus `/api/auth/google` |
 | `GOOGLE_CLIENT_ID` | API and client build | Google OAuth web client ID |
 | `GOOGLE_CLIENT_SECRET` | API | Google OAuth client secret |
+| `GOOGLE_REDIRECT_URI` | API | Browser origin sent to Google's token endpoint; must match the requesting client origin |
 | `SUPERADMIN_EMAIL` | API | Verified Google account promoted to superadmin |
 | `JWT_ACCESS_SECRET` | API | Long random secret for access tokens |
 | `JWT_REFRESH_SECRET` | API | Separate long random secret for refresh-token hashing |
 | `KEEP_ALIVE_ENABLED` | API | Initial scheduled-ping setting; a saved superadmin setting takes precedence after startup |
 
-For Google sign-in, configure the deployed client origin as an Authorized JavaScript origin in Google Cloud. Set the same origin in `CLIENT_ORIGIN`. The client ID must match in `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`.
+For Google sign-in, configure `CLIENT_ORIGIN` and `GOOGLE_REDIRECT_URI` to the deployed browser origin. Add that origin as an Authorized JavaScript origin and `GOOGLE_REDIRECT_URI` as an Authorized redirect URI in Google Cloud. Set `VITE_GOOGLE_CALLBACK_URL` to the full API URL ending in `/api/auth/google`. The client ID must match in `GOOGLE_CLIENT_ID` and `VITE_GOOGLE_CLIENT_ID`.
 
 ## Run the full stack with Docker Compose
 
-Install Docker Desktop, create `.env`, and set `VITE_GOOGLE_CLIENT_ID` to the Google web client ID along with the API's Google and JWT values. Then run:
+Install Docker Desktop, create `.env`, and set `VITE_GOOGLE_CLIENT_ID`, `VITE_GOOGLE_CALLBACK_URL`, `GOOGLE_REDIRECT_URI`, and the API's Google and JWT values. For local use, the example file contains localhost URLs. Then run:
 
 ```sh
 docker compose up --build -d
@@ -45,7 +47,7 @@ The default local URLs are:
 
 Compose waits for PostgreSQL, starts the API, applies pending migrations, and then starts the client after the API readiness check passes. PostgreSQL data lives in the `hush_postgres_data` volume. The database port is bound to localhost. The client and API ports can be changed with `CLIENT_HOST_PORT` and `SERVER_HOST_PORT`.
 
-The Vite API origin and Google client ID are baked into the client image at build time. Set `VITE_API_URL` and `VITE_GOOGLE_CLIENT_ID` before `docker compose up --build`. Rebuild the client after changing either value.
+The Vite API origin, Google callback endpoint, and Google client ID are baked into the client image at build time. Set `VITE_API_URL`, the full `VITE_GOOGLE_CALLBACK_URL` ending in `/api/auth/google`, and `VITE_GOOGLE_CLIENT_ID` before `docker compose up --build`. Rebuild the client after changing any of them. Set `GOOGLE_REDIRECT_URI` to the browser origin used by the client.
 
 Useful operations:
 
@@ -74,7 +76,7 @@ Create a Vercel project connected to this repository and use these settings:
 | Build Command | `cd ../.. && npm ci && npm run build:client` |
 | Output Directory | `dist` |
 
-`apps/client/vercel.json` rewrites client routes to `index.html`. Set `VITE_API_URL` to the public Render API origin, without a trailing `/api`, and set `VITE_GOOGLE_CLIENT_ID` to the Google web client ID. Vite embeds these variables during the build, so redeploy after changing them. Do not add server secrets to Vercel.
+`apps/client/vercel.json` rewrites client routes to `index.html`. Set `VITE_API_URL` to the public Render API origin, without a trailing `/api`, `VITE_GOOGLE_CALLBACK_URL` to its full auth endpoint (for example, `https://hush-api.onrender.com/api/auth/google`), and `VITE_GOOGLE_CLIENT_ID` to the Google web client ID. Vite embeds these variables during the build, so redeploy after changing them. Do not add server secrets to Vercel.
 
 ## Deploy the API to Render
 
@@ -89,6 +91,7 @@ Use Render PostgreSQL or another reachable PostgreSQL provider. Add these enviro
 | `DB_MIGRATIONS_RUN` | `true` for a single API instance during deployment |
 | `BACKEND_URL` | The public API origin, such as `https://hush-api.onrender.com` |
 | `CLIENT_ORIGIN` | The exact Vercel or custom-domain client origin |
+| `GOOGLE_REDIRECT_URI` | The same browser origin as `CLIENT_ORIGIN` |
 | `GOOGLE_CLIENT_ID` | Google OAuth web client ID |
 | `GOOGLE_CLIENT_SECRET` | Google OAuth client secret |
 | `SUPERADMIN_EMAIL` | Email of the superadmin Google account |
@@ -104,7 +107,7 @@ The API's CORS policy allows the exact `CLIENT_ORIGIN`. Add custom frontend orig
 
 ## Migrations and health checks
 
-Schema synchronization is disabled. Run `npm run db:migrate` against the intended `DATABASE_URL` before deploying when migrations are managed manually. The Docker server image and Compose service set `DB_MIGRATIONS_RUN=true` and apply pending migrations during startup.
+Schema synchronization is disabled. Run `npm run db:migrate` against the intended `DATABASE_URL` before deploying when migrations are managed manually. The `.env.example` defaults `DB_MIGRATIONS_RUN=true`; the Docker server image and Compose service also apply pending migrations before the API starts. A reconciliation migration recreates and seeds `health_settings` if it is missing, so keep-alive can load its persisted setting.
 
 - `/health/live.json` checks that the API process responds.
 - `/health/ready.json` checks PostgreSQL and returns HTTP 503 when it is unavailable.
