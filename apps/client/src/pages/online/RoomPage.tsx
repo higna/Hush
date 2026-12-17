@@ -595,33 +595,37 @@ export function RoomPage() {
                   : "Mission results"}
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-1 rounded-box border border-primary/30 bg-primary/10 px-2 py-2">
-          <span className="text-[8px] font-extrabold tracking-widest text-base-content/60">
-            CODE
-          </span>
-          <strong className="text-lg tracking-widest text-primary">
-            {code}
-          </strong>
-          <button
-            className="btn btn-ghost btn-xs gap-1 px-2 text-primary normal-case"
-            onClick={() => void navigator.clipboard?.writeText(code)}
-            aria-label="Copy room code"
-            title="Copy room code"
-          >
-            <Copy size={14} /> <span>Copy code</span>
-          </button>
-          <button
-            className="btn btn-ghost btn-xs gap-1 px-2 text-primary normal-case"
-            onClick={() =>
-              void navigator.clipboard?.writeText(
-                `${location.origin}${room?.mode === "local" ? "/local/wifi?room=" + code : "/online?room=" + code}`,
-              )
-            }
-            aria-label="Copy invite link"
-            title="Copy invite link"
-          >
-            <Link2 size={14} /> <span>Copy link</span>
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2 rounded-box border border-primary/30 bg-primary/10 px-3 py-2">
+            <span className="text-[8px] font-extrabold tracking-widest text-base-content/60">
+              CODE
+            </span>
+            <strong className="text-lg tracking-widest text-primary">
+              {code}
+            </strong>
+          </div>
+          <div className="join">
+            <button
+              className="btn btn-sm join-item gap-1 normal-case"
+              onClick={() => void navigator.clipboard?.writeText(code)}
+              aria-label="Copy room code"
+              title="Copy room code"
+            >
+              <Copy size={14} /> Copy code
+            </button>
+            <button
+              className="btn btn-sm join-item gap-1 normal-case"
+              onClick={() =>
+                void navigator.clipboard?.writeText(
+                  `${location.origin}${room?.mode === "local" ? "/local/wifi?room=" + code : "/online?room=" + code}`,
+                )
+              }
+              aria-label="Copy invite link"
+              title="Copy invite link"
+            >
+              <Link2 size={14} /> Copy link
+            </button>
+          </div>
         </div>
       </div>
       {error && <div className="alert alert-error mt-3 text-xs">{error}</div>}
@@ -847,46 +851,34 @@ export function RoomPage() {
                 </fieldset>
                 <div className="flex items-center justify-between rounded-box bg-base-100 p-3">
                   <div>
-                    <div className="text-xs font-semibold">Number of spies</div>
-                    <p className="mt-1 text-[10px] text-base-content/60">
-                      Up to one spy for every two players.
+                    <div className="text-[10px] font-extrabold tracking-widest">
+                      NUMBER OF SPIES
+                    </div>
+                    <p className="mt-1 text-xs text-base-content/60">
+                      Maximum: one spy for every two players.
                     </p>
                   </div>
-                  {room.mode === "local" ? (
-                    <div className="join">
-                      <button
-                        className="btn btn-sm join-item"
-                        aria-label="Remove one spy"
-                        disabled={displayedSpyCount <= 1}
-                        onClick={() => setRoomSpyCount(displayedSpyCount - 1)}
-                      >
-                        <Minus size={14} />
-                      </button>
-                      <span className="btn btn-sm join-item no-animation min-w-12">
-                        {displayedSpyCount}
-                      </span>
-                      <button
-                        className="btn btn-sm join-item"
-                        aria-label="Add one spy"
-                        disabled={displayedSpyCount >= maxSpyCount}
-                        onClick={() => setRoomSpyCount(displayedSpyCount + 1)}
-                      >
-                        <Plus size={14} />
-                      </button>
-                    </div>
-                  ) : (
-                    <select
-                      className="select select-bordered select-sm"
-                      value={displayedSpyCount}
-                      onChange={(event) => setRoomSpyCount(Number(event.target.value))}
+                  <div className="join">
+                    <button
+                      className="btn btn-sm join-item"
+                      aria-label="Remove one spy"
+                      disabled={displayedSpyCount <= 1}
+                      onClick={() => setRoomSpyCount(displayedSpyCount - 1)}
                     >
-                      {Array.from({ length: maxSpyCount }, (_, i) => (
-                        <option value={i + 1} key={i}>
-                          {i + 1}
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                      <Minus size={14} />
+                    </button>
+                    <span className="btn btn-sm join-item no-animation min-w-12">
+                      {displayedSpyCount}
+                    </span>
+                    <button
+                      className="btn btn-sm join-item"
+                      aria-label="Add one spy"
+                      disabled={displayedSpyCount >= maxSpyCount}
+                      onClick={() => setRoomSpyCount(displayedSpyCount + 1)}
+                    >
+                      <Plus size={14} />
+                    </button>
+                  </div>
                 </div>
                 <div className="flex items-center justify-between rounded-box bg-base-100 p-3">
                   <div>
