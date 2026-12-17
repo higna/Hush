@@ -1,4 +1,5 @@
 import { Controller, Get, Header, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js'
 import { HealthService } from './health.service.js'
 import { SuperadminGuard } from './superadmin.guard.js'
@@ -7,16 +8,32 @@ import { apiHomePage, apiLandingPage, healthDashboardPage, healthDashboardScript
 
 @Controller()
 export class ApiRootController {
+  constructor(private readonly config: ConfigService) {}
+
   @Get()
   @Header('Content-Type', 'text/html; charset=utf-8')
   getWelcome() {
-    return apiHomePage()
+    return apiHomePage(this.frontendOrigin())
   }
 
   @Get('api')
   @Header('Content-Type', 'text/html; charset=utf-8')
   apiReference() {
-    return apiLandingPage()
+    return apiLandingPage(this.frontendOrigin())
+  }
+
+  private frontendOrigin() {
+    const configured = this.config.get<string>('CLIENT_ORIGIN', 'http://localhost:5000')
+      .split(',')[0]
+      .trim()
+    try {
+      const url = new URL(configured)
+      return url.protocol === 'http:' || url.protocol === 'https:'
+        ? url.origin
+        : 'http://localhost:5000'
+    } catch {
+      return 'http://localhost:5000'
+    }
   }
 }
 
