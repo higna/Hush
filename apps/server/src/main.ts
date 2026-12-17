@@ -8,6 +8,7 @@ import { config as loadEnv } from 'dotenv'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { configureApp } from './app.setup.js'
+import { getBackendBaseUrl } from './common/backend-url.js'
 
 const logger = new Logger('Bootstrap')
 const rootEnvPath = resolve(dirname(fileURLToPath(import.meta.url)), '../../../.env')
@@ -31,7 +32,7 @@ async function bootstrap() {
 
   const config = app.get(ConfigService)
   const port = Number(config.get<string>('PORT', '5500'))
-  const backendUrl = config.get<string>('BACKEND_URL', `http://localhost:${port}`)
+  const backendUrl = getBackendBaseUrl(config, String(port))
   const frontendUrl = config.get<string>('CLIENT_ORIGIN', 'http://localhost:5000')
   await app.listen(port, '0.0.0.0')
 

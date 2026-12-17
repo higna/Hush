@@ -110,6 +110,8 @@ Render supplies `PORT`; the API listens on that value. Keep one API instance whi
 
 The keep-alive setting is stored in PostgreSQL. `KEEP_ALIVE_ENABLED` provides the initial setting; changes made by a superadmin are saved and take precedence on later restarts. The API pings `/health/live.json` every 10 minutes while enabled. Set `BACKEND_URL` to the public API origin so the scheduled request reaches the deployed service.
 
+On Render, the API also reads Render's `RENDER_EXTERNAL_URL`. If `BACKEND_URL` is unset or still points to localhost, startup links and keep-alive use the service's public `onrender.com` URL automatically. Set `BACKEND_URL` to a custom domain when you want that domain shown and pinged instead.
+
 The API's CORS policy allows the exact `CLIENT_ORIGIN`. Add custom frontend origins explicitly rather than relying on a wildcard. Use HTTPS for public client and API origins so the production refresh cookie can be set securely.
 
 ## Migrations and health checks

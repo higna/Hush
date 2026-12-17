@@ -11,6 +11,7 @@ import { ConfigService } from '@nestjs/config'
 import { InjectRepository } from '@nestjs/typeorm'
 import { Repository } from 'typeorm'
 import { HealthSettingsEntity } from './health-settings.entity.js'
+import { getBackendBaseUrl } from '../common/backend-url.js'
 
 const INTERVAL_MINUTES = 10
 const PING_TIMEOUT_MS = 10_000
@@ -35,10 +36,7 @@ export class KeepAliveService implements OnApplicationBootstrap, OnApplicationSh
   ) {
     this.enabled = config.get<string>('KEEP_ALIVE_ENABLED') !== 'false'
     const port = config.get<string>('PORT', '5500')
-    const base = (config.get<string>('BACKEND_URL', `http://localhost:${port}`) || `http://localhost:${port}`)
-      .trim()
-      .replace(/\/api\/?$/i, '')
-      .replace(/\/$/, '')
+    const base = getBackendBaseUrl(config, port)
     const path = config.get<string>('KEEP_ALIVE_PING_PATH', '/health/live.json')
     this.pingUrl = `${base}${path.startsWith('/') ? path : `/${path}`}`
   }
